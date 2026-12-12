@@ -34,7 +34,7 @@ def version(value):
 
 
 def metadata(url):
-    request = urllib.request.Request(url, headers={'User-Agent': 'Omarchy-AI-Team', 'Accept': 'application/json'})
+    request = urllib.request.Request(url, headers={'User-Agent': 'AI-Team', 'Accept': 'application/json'})
     with urllib.request.urlopen(request, timeout=30) as response:
         content = response.read(1024 * 1024 + 1)
     if len(content) > 1024 * 1024:
