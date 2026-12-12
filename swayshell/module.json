@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "ai-team",
+  "name": "AI Team",
+  "widget": "Widget.qml",
+  "panel": "SwayPanel.qml",
+  "packages": {
+    "required": [
+      "python3"
+    ]
+  },
+  "network": true,
+  "defaultEnabled": false,
+  "defaultSection": "right",
+  "settings": {}
+}

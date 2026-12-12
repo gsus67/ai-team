@@ -25,6 +25,15 @@ Update with `omarchy plugin update gsus67.ai-team`. The plugin then restarts the
 
 Remove it with `omarchy plugin remove gsus67.ai-team`. Disable each objective in the panel first to withdraw what it configured.
 
+### Swayshell
+
+Build the module directory and install it with `swayshellctl`:
+
+```sh
+python3 tools/swayshell_module.py build --out /tmp/ai-team
+swayshellctl module install /tmp/ai-team --enable --yes
+```
+
 ## Use
 
 1. Click the bar icon and select your agents. Finish each login in **Settings** if needed.
