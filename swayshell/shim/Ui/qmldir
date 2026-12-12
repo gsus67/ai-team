@@ -1,0 +1,10 @@
+Button 1.0 Button.qml
+ToggleSwitch 1.0 ToggleSwitch.qml
+TextField 1.0 TextField.qml
+NumberField 1.0 NumberField.qml
+ButtonGroup 1.0 ButtonGroup.qml
+MultiSelect 1.0 MultiSelect.qml
+Dropdown 1.0 Dropdown.qml
+PanelSeparator 1.0 PanelSeparator.qml
+PanelSectionHeader 1.0 PanelSectionHeader.qml
+ConfirmDialog 1.0 ConfirmDialog.qml
