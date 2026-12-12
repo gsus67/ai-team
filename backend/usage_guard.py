@@ -6,11 +6,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import time
+
+from host_shell import detect, usage_collector
 
 CACHE_SECONDS = 60
 USAGE_GUARD_MESSAGE = ('AI Team: {label} va por el {used} % y tu límite es {limit} %. Para ya y no delegues trabajo nuevo a obreros ni subagentes. '
@@ -46,8 +47,9 @@ def read_limits(agent, codex_home, claude_dir=''):
             return json.loads(cache.read_text())
     except (OSError, ValueError):
         pass
-    command = f'omarchy-agent-usage-{agent}'
-    tool = shutil.which(command) or f'/usr/share/omarchy/bin/{command}'
+    tool = usage_collector(detect(), agent)
+    if tool is None:
+        return []
     environment = {**os.environ, **({'CODEX_HOME': codex_home} if agent == 'codex' else {})}
     if agent == 'claude':
         environment.pop('CLAUDE_CONFIG_DIR', None)  # the main account must not inherit another account's directory

@@ -93,6 +93,31 @@ class AfterUpdateTests(unittest.TestCase):
                 self.assertEqual(harness.config_path().read_bytes(), before)
         self.apply_component.assert_not_called()
 
+    def swayshell_cli(self):
+        tool = self.root / 'config/swayshell/app/bin/swayshellctl'
+        tool.parent.mkdir(parents=True)
+        tool.touch(mode=0o700)
+        return str(tool)
+
+    def test_plugin_update_uses_swayshell_module_update(self):
+        cli = self.swayshell_cli()
+        completed = subprocess.CompletedProcess([], 0, '', '')
+        with patch.object(harness.shared_memory, 'inspect_runtime', return_value={'installed': False}), \
+             patch.object(harness, 'status', return_value={'components': [{'id': 'superpowers', 'targets': []}]}), \
+             patch.object(harness.subprocess, 'run', return_value=completed) as run:
+            result = harness.update_runtimes({}, 'core')
+        self.assertEqual(result['updateErrors'], [])
+        self.assertIn({'component': 'plugin', 'version': self.version, 'outcome': 'current', 'changed': False},
+                      result['updates'])
+        self.assertEqual(run.call_args.args[0], [cli, 'module', 'update', 'ai-team', '--yes'])
+
+    def test_status_snapshot_reports_host_and_keeps_omarchy_version(self):
+        cli = self.swayshell_cli()
+        code, reply = self.command('status')
+        self.assertEqual(code, 0)
+        self.assertEqual(reply['data'].get('host'), {'name': 'swayshell', 'version': '', 'cli': cli})
+        self.assertEqual(reply['data']['omarchyVersion'], '')
+
     def test_unchanged_version_does_no_work(self):
         self.configured(self.version)
         before = harness.config_path().read_bytes()

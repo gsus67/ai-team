@@ -74,6 +74,35 @@ class NativeLauncherTests(unittest.TestCase):
         self.assertFalse(popen.call_args.kwargs.get('shell',False))
         self.assertFalse(any(x in args for x in ('--approve-for-me','--permission-mode','--model','--dangerously-bypass-approvals-and-sandbox')))
 
+    def test_swayshell_launch_keeps_chdir_right_after_env(self):
+        with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config')},
+                        clear=True), \
+             patch.object(native_launcher.shutil, 'which', {'swayshellctl': '/x/swayshellctl'}.get), \
+             patch.object(native_launcher.subprocess, 'Popen') as popen:
+            native_launcher.launch('/absolute/codex', 'codex-2', self.root / '.codex-2', cwd=self.root)
+        args = popen.call_args.args[0]
+        self.assertEqual(args[0], '/usr/bin/systemd-run')
+        index = args.index('/usr/bin/env')
+        self.assertEqual(args[index + 1:index + 3], ['-C', str(self.root)])
+
+    def test_launch_without_shell_raises_generalized_error(self):
+        with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config')},
+                        clear=True), \
+             patch.object(native_launcher.shutil, 'which', return_value=None), \
+             self.assertRaises(native_launcher.LauncherError) as error:
+            native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
+        self.assertEqual(str(error.exception), str(native_launcher.tr('No hay Omarchy ni Swayshell para abrir la terminal.')))
+
+    def test_terminal_cwd_uses_backend_cwd_outside_omarchy(self):
+        bins = {'swayshellctl': '/x/swayshellctl', 'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}
+        answer = subprocess.CompletedProcess([], 0, str(self.root), '')
+        with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config')},
+                        clear=True), \
+             patch.object(native_launcher.shutil, 'which', bins.get), \
+             patch.object(native_launcher.subprocess, 'run', return_value=answer) as run:
+            self.assertEqual(native_launcher.terminal_cwd(), Path.cwd())
+        run.assert_not_called()
+
     def test_authentication_uses_selected_profile_and_subscription_flow_without_flags_or_tokens(self):
         with patch.object(native_launcher.shutil,'which',return_value='/usr/bin/omarchy'), \
              patch.object(native_launcher.subprocess,'Popen') as popen:

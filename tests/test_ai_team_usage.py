@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -161,6 +163,17 @@ class UsageTests(unittest.TestCase):
         (state / 'claude-2.json').write_text('{}')
         self.assertEqual(ai_team_usage.main([]), 0)
         self.assertEqual(list(state.glob('*.json')), [])
+
+    def test_missing_collector_reports_unknown_without_traceback(self):
+        (self.root / 'home/.claude-2').mkdir()
+        empty_omarchy = self.root / 'empty-omarchy'
+        empty_omarchy.mkdir()
+        stderr = io.StringIO()
+        with patch.dict(os.environ, {'OMARCHY_PATH': str(empty_omarchy)}), contextlib.redirect_stderr(stderr):
+            self.assertEqual(ai_team_usage.main([]), 1)
+        self.assertIn('claude-2 failed: FileNotFoundError', stderr.getvalue())
+        self.assertNotIn('Traceback', stderr.getvalue())
+        self.assertFalse((ai_team_usage.state_dir() / 'claude-2.json').exists())
 
     def test_main_writes_one_record_per_existing_account_and_keeps_going_after_a_failure(self):
         (self.root / 'home/.claude-2').mkdir(); (self.root / 'home/.codex-2').mkdir()
