@@ -45,7 +45,7 @@ Las normas comunes van en un proyecto llamado `compartido`. Desde otra carpeta s
 
 **Guardar y parar:** al llegar al 90 % del consumo de Claude o Codex, de 5 horas o semanal, se ordena a las sesiones parar y dejar un relevo detallado en la memoria del proyecto. Cambia el límite o desactívalo en **Ajustes → Equipo**. Codex pide aprobarlo una vez con `/hooks`.
 
-**Programar 2:** opcional y apagado por defecto en **Ajustes → Equipo**, añade un segundo programador en paralelo con un worktree Git por escritor y relevo al 95 % de cuota. Ese relevo al 95 % (5 h) o 98 % (semanal) es para los programadores, mientras que el aviso de **Guardar y parar** al 90 % es para la sesión que dirige.
+**Programar 2:** opcional y apagado por defecto en **Ajustes → Equipo**, añade un segundo programador en paralelo con un worktree Git por escritor y relevo al 95 % de cuota. Ese relevo al 95 % (5 h) o 98 % (semanal) es para los programadores, mientras que el aviso de **Guardar y parar** al 90 % es para la sesión que dirige. El relevo no es automático: lo aplica la sesión que dirige (el Jefe) al ver el aviso, y el plugin no ejecuta nada. La cuota de «Antigravity» es la de `agy usage`, la del propio agy, no la de la app de Gemini, que es otro contador.
 
 Pi con Nous solo ofrece modelos gratuitos. Grok con xAI es de pago y requiere tu consentimiento explícito. Solo los errores de la cuenta pausan Nous para todas las sesiones. Nous no publica un cliente OAuth para terceros, así que ese inicio de sesión usa el de Hermes y podría dejar de funcionar; las API keys de `/login nous` las guarda Pi en texto plano.
 
