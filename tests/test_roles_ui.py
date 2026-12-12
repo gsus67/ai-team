@@ -44,6 +44,29 @@ class RolesUiTests(unittest.TestCase):
         self.assertIn('{id: "code2", label: root.tr("Programar 2 (opcional)")}', repeater[0])
         self.assertIn('visible: role.modelData.id !== "code2" || root.info.secondCoder === true', repeater[0])
 
+    def test_coder_roles_show_quota_and_handoff_warning_when_second_coder_is_enabled(self):
+        source = (ROOT / 'TeamPage.qml').read_text()
+        self.assertIn('property var usage: ([])', source)
+        self.assertIn('role.modelData.id === "code" || role.modelData.id === "code2"', source)
+        self.assertIn('root.info.secondCoder === true', source)
+        self.assertIn('root.usage.find(row => row.id === role.current.agent)', source)
+        self.assertIn('>= 95', source)
+        self.assertIn('>= 98', source)
+        quota = re.search(r'Text \{\s*objectName: "team-quota-" \+ role\.modelData\.id.*?\n      \}', source, re.S)
+        self.assertIsNotNone(quota)
+        self.assertIn('textFormat: Text.PlainText', quota[0])
+        self.assertIn('font.pixelSize: root.fonts.caption', quota[0])
+        self.assertIn('Commons.Color.muted', quota[0])
+        self.assertIn('Commons.Color.urgent', quota[0])
+        self.assertIn('root.tr("Cuota: 5 h {cinco} % · semanal {semana} %"', quota[0])
+        self.assertIn('root.tr("Cuota casi agotada: pasa el trabajo al otro programador. 5 h {cinco} % · semanal {semana} %"', quota[0])
+        self.assertIn('"—"', quota[0])
+        self.assertIsNone(re.search(r'#[0-9a-fA-F]{3,8}\b|Qt\.rgba?\(|Qt\.hsla?\(|color:\s*"(?!transparent")', quota[0]))
+        content = (ROOT / 'HarnessContent.qml').read_text()
+        wired = re.search(r'TeamPage \{.*?\n      \}', content, re.S)
+        self.assertIsNotNone(wired)
+        self.assertIn('usage: root.snapshot.usage || []', wired[0])
+
     def test_usage_page_shows_cache_partial_totals_muse_and_plugin_only_note(self):
         source = (ROOT / 'RolesPage.qml').read_text()
         for wanted in ('roles-total-cache', 'modelData.cache', 'partialTotal', 'Muse tiene su propia fila',

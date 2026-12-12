@@ -338,6 +338,7 @@ ColumnLayout {
         Layout.fillWidth: true
         info: root.snapshot.team || ({})
         agents: root.snapshot.agents || []
+        usage: root.snapshot.usage || []
         defaultAgent: root.launcher.defaultAgent || ""
         defaultAgentName: root.launcher.defaultAgentName || ""
         busy: root.busy
