@@ -1,8 +1,8 @@
-# Omarchy AI Team
+# AI Team
 
 [English](README.md)
 
-Panel de Omarchy que hace trabajar como un equipo a los agentes de IA que elijas. Configura las herramientas que ya usas y no añade ningún agente, orquestador ni motor de memoria propio.
+Panel para la barra del escritorio que hace trabajar como un equipo a los agentes de IA que elijas. Configura las herramientas que ya usas y no añade ningún agente, orquestador ni motor de memoria propio.
 
 - **Agentes:** Claude Code, Codex, Codex-2, Pi, Muse Code y Antigravity, con sus propias CLI, sesiones y permisos.
 - **Equipo:** asigna modelo y esfuerzo a Planificar, Programar, Revisar y Tareas sencillas, con alternativas permitidas si un modelo no responde.
