@@ -28,6 +28,8 @@ FALLBACK_MODELS = [
 MODEL_TIMEOUT = 15
 USAGE_TIMEOUT = 15
 CLI_OUTPUT_LIMIT = 64 * 1024
+MAX_DENIED_NAMES = 5
+MAX_DENIED_NAME_LEN = 40
 _MODEL_ID = r'[a-z0-9][a-z0-9.-]{0,63}'
 _EXCLUDED = ('claude-', 'gemini-pro-orchestrator')
 _USAGE_GROUPS = ('Gemini Models', 'Claude and GPT models')
@@ -148,3 +150,28 @@ def read_result(text):
         return None, 'failed'
     response = result.get('response')
     return (response if isinstance(response, str) else None), None
+
+
+def denied_names(text, limit=MAX_DENIED_NAMES):
+    """Return bounded unique display_name values from denied_actions."""
+    try:
+        result = json.loads(text)
+    except (ValueError, RecursionError, TypeError):
+        return []
+    actions = result.get('denied_actions') if isinstance(result, dict) else None
+    if not isinstance(actions, list):
+        return []
+    names = []
+    for item in actions:
+        if len(names) >= limit:
+            break
+        if not isinstance(item, dict):
+            continue
+        name = item.get('display_name')
+        if not isinstance(name, str):
+            continue
+        printable = ''.join(ch for ch in ' '.join(name.split()) if ch.isprintable())
+        cleaned = ' '.join(printable.split())[:MAX_DENIED_NAME_LEN]
+        if cleaned and cleaned not in names:
+            names.append(cleaned)
+    return names
