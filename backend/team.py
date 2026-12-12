@@ -203,8 +203,11 @@ def alternatives(key, roles, options, limit=3):
 
 
 def second_recommendation(roles, choices):
+    roles = roles or {}
     for row in choices:
         if (row['agent'], row['model']) == ('antigravity', 'gemini-4-neon'):
+            if same_model(row, roles.get('code')) or same_model(row, roles.get('review')):
+                continue
             return dict(agent=row['agent'], model=row['model'], effort=row['recommendedEfforts'][SECOND_CODER])
     return next(iter(alternatives(SECOND_CODER, roles, choices, limit=1)), None)
 
