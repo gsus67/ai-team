@@ -131,15 +131,14 @@ class AntigravityIdentityTests(StubProfile):
                          [['ls', '--installed', '--json']])
         self.assertFalse(any(Path(call[0]).name == 'agy' for call in self.recorded()))
 
-    def test_saved_roles_allow_read_only_roles_and_reject_code_and_unknown_agents(self):
+    def test_saved_roles_allow_antigravity_for_every_role_and_reject_unknown_agents(self):
         row = dict(manual=True, agent='antigravity', model='gemini-4-neon', effort='high')
-        roles = {key: row for key in ('review', 'simple', 'plan')}
+        roles = {key: row for key in ('review', 'simple', 'plan', 'code')}
         harness.save_config({'schemaVersion': 1, 'team': {'roles': roles}})
         self.assertEqual(harness.load_config()['team']['roles'], roles)
-        for key, invalid in (('code', row), ('review', {**row, 'agent': 'unknown'})):
-            with self.subTest(key=key), self.assertRaises(harness.HarnessError):
-                harness.save_config({'schemaVersion': 1, 'team': {'roles': {key: invalid}}})
-                harness.load_config()
+        with self.assertRaises(harness.HarnessError):
+            harness.save_config({'schemaVersion': 1, 'team': {'roles': {'review': {**row, 'agent': 'unknown'}}}})
+            harness.load_config()
 
     def test_profile_home_is_native_and_independent_of_other_profiles(self):
         self.assertEqual(native_plugins.agent_home('antigravity'), self.home / '.gemini' / 'antigravity-cli')
@@ -262,8 +261,8 @@ class AntigravityModelsTests(StubProfile):
 class AntigravityRolesTests(StubProfile):
     row = dict(agent='antigravity', model='gemini-4-neon', effort='high')
 
-    def test_read_only_roles_use_agy_print_json_and_plan_mode(self):
-        for role in ('review', 'simple', 'plan'):
+    def test_recipes_use_agy_print_json_and_the_mode_for_each_role(self):
+        for role, mode in (('review', 'plan'), ('simple', 'plan'), ('plan', 'plan'), ('code', 'accept-edits')):
             with self.subTest(role=role):
                 [line] = native_team.role_commands(role, self.row, ['antigravity'], settings_file=self.root / 'settings.json')
                 self.assertTrue(line.endswith(' </dev/null'))
@@ -272,25 +271,21 @@ class AntigravityRolesTests(StubProfile):
                 self.assertEqual(argv[marker - 6:marker], ['--agent', 'antigravity', '--role', role, '--cwd', '<dir>'])
                 self.assertEqual(argv[marker + 1:], [
                     'agy', '-p', '<encargo>', '--output-format', 'json',
-                    '--model', 'gemini-4-neon-high', '--mode', 'plan',
+                    '--model', 'gemini-4-neon-high', '--mode', mode,
                 ])
 
-    def test_code_and_invalid_model_ids_cannot_generate_a_recipe(self):
-        self.assertTrue(native_team.role_commands('code', self.row, ['antigravity'])[0].startswith('# Antigravity:'))
+    def test_unknown_roles_and_invalid_model_ids_cannot_generate_a_recipe(self):
+        self.assertTrue(native_team.role_commands('unknown', self.row, ['antigravity'])[0].startswith('# Antigravity:'))
         for model in ('--continue', 'claude-opus-5-5', 'gemini-pro-orchestrator', 'x; echo e'):
             with self.subTest(model=model):
                 [line] = native_team.role_commands('review', {**self.row, 'model': model}, ['antigravity'])
                 self.assertTrue(line.startswith('# Antigravity:'))
 
-    def test_code_assignment_is_rejected_without_replacing_the_previous_choice(self):
+    def test_review_with_antigravity_is_independent_of_claude_code_assignment(self):
         config = {'agents': {'claude': True, 'antigravity': True}}
         selected, catalog, free_pi = harness.team_context(config)
         args = dict(selected=selected, catalog=catalog, free_pi=free_pi, paid_ok=False)
         team.set_role(config, 'code', 'claude', 'opus', 'high', **args)
-        before = json.dumps(config)
-        with self.assertRaises(team.TeamError):
-            team.set_role(config, 'code', 'antigravity', 'gemini-4-neon', 'high', **args)
-        self.assertEqual(json.dumps(config), before)
         team.set_role(config, 'review', 'antigravity', 'gemini-4-neon', 'high', **args)
         state = team.effective(config, selected, catalog, free_pi)
         self.assertEqual(state['roles']['review']['agent'], 'antigravity')
@@ -298,17 +293,18 @@ class AntigravityRolesTests(StubProfile):
         self.assertNotIn('no hay revisión independiente', native_team.review_rule(state['roles']))
         self.assertFalse(any(row['agent'] == 'antigravity' for row in team.alternatives('review', state['roles'], state['options'])))
 
-    def test_team_set_command_persists_antigravity_for_an_allowed_role(self):
+    def test_team_set_command_persists_antigravity_for_code(self):
         harness.save_config({'schemaVersion': 1, 'agents': {'antigravity': True}})
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(harness.main(['team-set', 'review', 'antigravity', 'gemini-4-neon', '--effort', 'high']), 0)
-        self.assertEqual(harness.load_config()['team']['roles']['review'], {**self.row, 'manual': True})
+            self.assertEqual(harness.main(['team-set', 'code', 'antigravity', 'gemini-4-neon', '--effort', 'high']), 0)
+        self.assertEqual(harness.load_config()['team']['roles']['code'], {**self.row, 'manual': True})
 
-    def test_generated_skill_describes_native_plan_mode_and_limits(self):
-        state = {'selected': ['antigravity'], 'roles': {'review': self.row}}
+    def test_generated_skill_describes_native_modes_and_limits(self):
+        state = {'selected': ['antigravity'], 'roles': {'review': self.row, 'code': self.row}}
         skill = native_team.text({'profile': 'claude'}, self.root / 'settings.json', team=state)
         self.assertIn('Antigravity: Revisar, Tareas sencillas y Planificar en `--mode plan`', skill)
-        self.assertIn('sin sandbox del sistema', skill)
+        self.assertIn('agy guarda artefactos en su carpeta interna', skill)
+        self.assertIn('Programar en `--mode accept-edits` sin sandbox del sistema', skill)
         self.assertIn('agy -p', skill)
 
 
@@ -325,9 +321,9 @@ class AntigravityRunTests(StubProfile):
                       'cache_read_tokens': 10, 'total_tokens': 56},
         }
 
-    def run_report(self, binary, args, config=None):
+    def run_report(self, binary, args, config=None, *, role='review'):
         out = io.StringIO()
-        code = context_run.run([str(binary), *args], 'antigravity', 'review', config or {}, self.root, output=out)
+        code = context_run.run([str(binary), *args], 'antigravity', role, config or {}, self.root, output=out)
         return code, json.loads(out.getvalue())
 
     def test_schema_goes_after_the_print_switch_with_fresh_workers_on_or_off(self):
@@ -346,7 +342,7 @@ class AntigravityRunTests(StubProfile):
                 self.assertEqual(set(schema['required']), set(self.report))
                 self.assertFalse(schema['additionalProperties'])
 
-    def test_refuses_bad_or_non_read_only_recipes_before_launch_for_every_policy(self):
+    def test_refuses_bad_recipes_before_launch_for_every_policy(self):
         binary = self.stub(stdout=json.dumps(self.payload()))
         valid = ['-p', 'task', *self.flags]
         cases = [
@@ -356,7 +352,6 @@ class AntigravityRunTests(StubProfile):
             ['-p', 'task', *self.flags[2:]], [*valid, '--output-format', 'text'],
             [*valid, '--continue'], [*valid, '--continue=true'], [*valid, '--conversation', 'id'],
             [*valid, '--conversation=id'], [*valid, '--dangerously-skip-permissions'],
-            ['-p', 'task', *self.flags[:-1], 'accept-edits'], ['-p', 'task', *self.flags[:-1], 'auto'],
             ['-p', 'task', *self.flags[:-2]], [*valid, '--effort', 'high'], [*valid, '--json-schema', '{}'],
         ]
         with patch.object(context_run.os, 'execvpe', side_effect=AssertionError('invalid recipe reached exec')):
@@ -364,8 +359,14 @@ class AntigravityRunTests(StubProfile):
                 for args in cases:
                     with self.subTest(context=context, args=args), self.assertRaises(ValueError):
                         self.run_report(binary, args, {'context': context})
+                for role, mode in (('review', 'plan'), ('simple', 'plan'), ('plan', 'plan'), ('code', 'accept-edits')):
+                    for invalid in {'plan', 'accept-edits', 'auto', 'unknown'} - {mode}:
+                        args = [*valid[:-1], invalid]
+                        with self.subTest(context=context, role=role, mode=invalid), self.assertRaises(ValueError):
+                            self.run_report(binary, args, {'context': context}, role=role)
                 with self.subTest(context=context, role='code'), self.assertRaises(ValueError):
-                    context_run.run([str(binary), *valid], 'antigravity', 'code', {'context': context}, self.root)
+                    self.run_report(binary, [*valid[:-1], 'accept-edits', '--dangerously-skip-permissions'],
+                                    {'context': context}, role='code')
         self.assertEqual(self.recorded(), [])
 
     def test_wrapper_cli_with_context_enabled_preserves_the_report_and_skips_token_storage(self):
@@ -380,20 +381,29 @@ class AntigravityRunTests(StubProfile):
         self.assertEqual(json.loads(completed.stdout), self.report)
         self.assertFalse(any((self.root / 'state').rglob('*')))
 
-    def test_disabled_context_delivers_native_json_for_a_valid_recipe(self):
+    def test_wrapper_runs_the_code_recipe_with_context_enabled_or_disabled(self):
         payload = self.payload()
         binary = self.stub(stdout=json.dumps(payload))
         settings = self.root / 'settings.json'
-        settings.write_text(json.dumps({'context': {'enabled': False}}))
-        args = ['-p', 'task', *self.flags]
-        completed = subprocess.run([  # noqa: S603 -- local wrapper and test stub
-            sys.executable, str(Path(context_run.__file__)), '--settings', str(settings),
-            '--agent', 'antigravity', '--role', 'review', '--cwd', str(self.root),
-            '--', str(binary), *args,
-        ], capture_output=True, text=True, timeout=10)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(json.loads(completed.stdout), payload)
-        self.assertEqual(self.recorded(), [[str(binary), *args]])
+        flags = [*self.flags[:-1], 'accept-edits']
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                self.calls.unlink(missing_ok=True)
+                settings.write_text(json.dumps({'context': {'enabled': enabled}}))
+                completed = subprocess.run([  # noqa: S603 -- local wrapper and test stub
+                    sys.executable, str(Path(context_run.__file__)), '--settings', str(settings),
+                    '--agent', 'antigravity', '--role', 'code', '--cwd', str(self.root),
+                    '--', str(binary), '-p', 'task', *flags,
+                ], capture_output=True, text=True, timeout=10)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(json.loads(completed.stdout), self.report if enabled else payload)
+                [recorded] = self.recorded()
+                self.assertEqual(recorded[:2], [str(binary), '-p'])
+                self.assertEqual(recorded[3:], flags)
+                if enabled:
+                    self.assertTrue(recorded[2].startswith('task\n\n'))
+                else:
+                    self.assertEqual(recorded[2], 'task')
 
     def test_status_and_exit_determine_native_failure_and_never_retry(self):
         for status, exit_code, expected in (('FAILED', 0, 1), ('QUOTA', 0, 1),
@@ -556,12 +566,12 @@ class AntigravityPanelTests(unittest.TestCase):
         self.assertTrue('("claude", "codex", "pi", "muse", "agy")' in preview)
 
     def test_readmes_explain_roles_and_account_quota(self):
-        for name, roles in (('README.md', ('Plan', 'Review', 'Simple tasks')),
-                            ('README.es.md', ('Planificar', 'Revisar', 'Tareas sencillas'))):
+        for name, roles in (('README.md', ('Plan', 'Review', 'Simple tasks', 'Code')),
+                            ('README.es.md', ('Planificar', 'Revisar', 'Tareas sencillas', 'Programar'))):
             with self.subTest(readme=name):
                 source = (self.root / name).read_text()
                 lines = [line for line in source.splitlines() if 'Antigravity' in line]
-                self.assertTrue(any(all(term in line for term in (*roles, '`agy usage`', 'Google AI Pro'))
+                self.assertTrue(any(all(term in line for term in (*roles, '`--mode accept-edits`', '`agy usage`', 'Google AI Pro'))
                                     for line in lines))
                 for line in lines:
                     self.assertNotRegex(line, r'(?i)\b(?:free|gratis|gratuit[oa]s?|sin coste)\b')

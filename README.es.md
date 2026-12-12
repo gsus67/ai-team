@@ -31,7 +31,7 @@ Para quitarlo, usa `omarchy plugin remove gsus67.ai-team`. Antes, desactiva cada
 2. Activa los objetivos que quieras. En **Ajustes → Equipo** puedes ajustar los modelos.
 3. Abre tu agente desde el panel y habla con naturalidad: "vamos a trabajar en el proyecto X". Carga la memoria de ese proyecto, y varios proyectos en una misma sesión se mantienen separados.
 
-**Antigravity (`agy`)** admite Revisar, Tareas sencillas y Planificar en el modo plan nativo. El panel lee la cuota de la cuenta Google AI Pro con `agy usage`. Inicia sesión desde **Ajustes**.
+**Antigravity (`agy`)** usa `--mode plan` para Revisar, Tareas sencillas y Planificar, y `--mode accept-edits` para Programar sin sandbox del sistema. En modo plan, `agy` guarda artefactos en su carpeta interna. El panel lee la cuota de la cuenta Google AI Pro con `agy usage`. Inicia sesión desde **Ajustes**.
 
 **Preparar un agente de un paso:** en **Ajustes**, abre el agente y pulsa **Preparar y usar como predeterminado**. En una instalación nueva activa todos los objetivos; si ya tienes preferencias, las conserva. Solo toca ese perfil y nunca cambia tu sesión, tu modelo ni los pagos. Codex-2 debe existir antes: no se crea otra cuenta.
 

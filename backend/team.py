@@ -18,7 +18,7 @@ PI_EFFORTS = ('low', 'medium', 'high')
 # Listed by `muse exec --help`; `max` and `ultra` are left out because their cost is not documented.
 MUSE_EFFORTS = ('low', 'medium', 'high', 'xhigh')
 MUSE_ROLES = ('review', 'simple', 'code')  # roles with an executable Muse recipe; Planificar has none
-ANTIGRAVITY_ROLES = ('review', 'simple', 'plan')
+ANTIGRAVITY_ROLES = ('review', 'simple', 'plan', 'code')
 STRONG_ORDER = (('claude', 'opus'), ('codex', 'sol'), ('claude', 'sonnet'), ('codex', 'luna'))
 WRITING_ORDER = (*STRONG_ORDER, ('pi', ''))
 FALLBACK_ORDER = {'plan': WRITING_ORDER, 'code': WRITING_ORDER,

@@ -31,7 +31,7 @@ Remove it with `omarchy plugin remove gsus67.ai-team`. Disable each objective in
 2. Turn on the objectives you want. In **Settings → Team**, adjust the models.
 3. Open your agent from the panel and ask in natural language: "let's work on project X". It loads that project's memory, and several projects in one session stay separate.
 
-**Antigravity (`agy`)** supports Review, Simple tasks and Plan in native plan mode. The panel reads the Google AI Pro account quota from `agy usage`. Use **Settings** to sign in.
+**Antigravity (`agy`)** uses `--mode plan` for Review, Simple tasks and Plan, and `--mode accept-edits` for Code without an OS sandbox. In plan mode, `agy` stores artifacts in its internal directory. The panel reads the Google AI Pro account quota from `agy usage`. Use **Settings** to sign in.
 
 **Prepare an agent in one step:** in **Settings**, open the agent and press **Prepare and use as default**. On a new install this turns on every goal; if you already have preferences, it keeps them. It only touches that profile and never changes your session, your model or payments. Codex-2 must already exist: no other account is created.
 
