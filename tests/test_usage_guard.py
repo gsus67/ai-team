@@ -46,6 +46,13 @@ class MissingCollectorTests(unittest.TestCase):
             run.assert_not_called()
 
 
+def _stub_omarchy(bin_dir):
+    """Make host_shell.detect() see Omarchy in PATH on runners without Omarchy installed."""
+    tool = bin_dir / 'omarchy'
+    tool.write_text('#!/bin/sh\nexit 0\n')
+    tool.chmod(0o700)
+
+
 class GuardScriptTests(unittest.TestCase):
     agent = 'claude'
 
@@ -53,6 +60,7 @@ class GuardScriptTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); self.root = Path(temp.name)
         self.settings = self.root / 'settings.json'
         self.bin = self.root / 'bin'; self.bin.mkdir()
+        _stub_omarchy(self.bin)
         self.calls = self.root / 'calls'
         self.usage(session=0.5)
 
@@ -432,6 +440,7 @@ class ClaudeAccountGuardTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup); self.root = Path(temp.name)
         self.settings = self.root / 'settings.json'
         self.bin = self.root / 'bin'; self.bin.mkdir()
+        _stub_omarchy(self.bin)
         self.calls = self.root / 'calls'
 
     def run_guard(self, stdin, environment=None):
