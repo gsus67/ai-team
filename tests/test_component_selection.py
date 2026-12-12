@@ -88,6 +88,8 @@ class ComponentSelectionTests(unittest.TestCase):
         code, reply = self.command("set-default-agent", "codex-2")
         self.assertEqual(code, 0)
         self.assertEqual(reply["data"]["launcher"]["defaultAgent"], "codex-2")
+        self.assertEqual(reply["data"]["launcher"]["defaultAgentName"], "Codex-2")
+        self.assertTrue(reply["data"]["canCheckAgents"])
         import native_launcher
         with patch.object(native_launcher, "launch") as launch:
             code, _ = self.command("launch-default")
@@ -230,7 +232,8 @@ class ComponentSelectionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual((self.root / ".codex-2").stat().st_mode & 0o777, 0o700)
         self.assertEqual(list((self.root / ".codex-2").iterdir()), [])
-        self.assertTrue(next(a for a in reply["data"]["agents"] if a["id"] == "codex-2")["enabled"])
+        self.assertTrue(harness.load_config()["agents"]["codex-2"])
+        self.assertNotIn("codex-2", [agent["id"] for agent in reply["data"]["agents"]])
 
     def test_named_profiles_ignore_active_codex_home_and_restore_it_after_errors(self):
         before = os.environ["CODEX_HOME"]

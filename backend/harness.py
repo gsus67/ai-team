@@ -48,7 +48,8 @@ import ai_check
 
 VERSION_PROBE_TIMEOUT_SECONDS = 120
 BACKEND_OPERATION_TIMEOUT_SECONDS = 180
-AGENTS = {"claude": "Claude Code", "claude-2": "Claude Code-2", "codex": "Codex", "codex-2": "Codex-2", "pi": "Pi", "muse": "Muse Code"}  # the order every list shows
+AGENTS = {"claude": "Claude Code", "claude-2": "Claude Code-2", "codex": "Codex", "codex-2": "Codex-2", "pi": "Pi", "muse": "Muse Code"}
+HIDDEN_FROM_SELECTOR = frozenset(("claude-2", "codex-2"))
 CLI_NAME = {"codex-2": "codex", "claude-2": "claude"}
 PROFILE_DIRS = {"codex-2": ".codex-2", "claude-2": ".claude-2"}
 MANAGED = {"superpowers": ("Superpowers", native_plugins),
@@ -512,7 +513,7 @@ def failure(error, operation=None):
     if operation:
         reply["operation"] = operation
     try:
-        reply["data"] = status()
+        reply["data"] = panel_snapshot()
     except (HarnessError, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     print(json.dumps(i18n.localize(reply, i18n.current_language()), ensure_ascii=False))
@@ -580,7 +581,7 @@ def select_agents(config: dict, wanted: set[str], *, reconcile: bool = False) ->
     tools = {agent: agent_tool(agent, inventory) for agent in targets}
     for agent in targets:
         if agent not in previous and tools[agent]["installation"] == "missing-profile":
-            # Explicitly selecting a second profile in the UI creates its (empty) directory; no account is created or connected.
+            # Explicitly selecting a secondary profile creates its empty directory without connecting an account.
             if agent in PROFILE_DIRS and detect_tool(CLI_NAME[agent], inventory)["installation"] == "installed":
                 profile_dir = Path.home() / PROFILE_DIRS[agent]
                 profile_dir.mkdir(mode=0o700, exist_ok=True)
@@ -758,6 +759,18 @@ def status(config=None):
     return result
 
 
+def panel_snapshot(config=None):
+    snapshot = status(config)
+    agents = snapshot.get("agents", [])
+    snapshot["canCheckAgents"] = any(agent.get("enabled") and agent.get("installation") == "installed" for agent in agents)
+    snapshot["hiddenSelectedCount"] = sum(1 for agent in agents if agent["id"] in HIDDEN_FROM_SELECTOR and agent.get("enabled"))
+    snapshot["agents"] = [agent for agent in agents if agent["id"] not in HIDDEN_FROM_SELECTOR]
+    summary = snapshot.get("summary", {})
+    if summary.get("page") in HIDDEN_FROM_SELECTOR:
+        summary["page"] = ""
+    return snapshot
+
+
 def _status(config=None):
     config = config if config is not None else load_config()
     manifest_version = plugin_version()
@@ -805,7 +818,8 @@ def _status(config=None):
             "agents": agents, "components": components,
             "needsReconcile": bool(goals.repair_plan(agents, components)[0]), "lastReconcile": config.get('lastReconcile', {}),
             "deferred": ["Grok"], "warning": warning,
-            "launcher": {"defaultAgent": default, "canLaunch": can_launch, "detail": launch_detail,
+            "launcher": {"defaultAgent": default, "defaultAgentName": chosen["name"] if chosen else "",
+                         "canLaunch": can_launch, "detail": launch_detail,
                          "menu": native_launcher.inspect_menu(config, AGENTS, Path(__file__).resolve())},
             "memory": memory_info,
             "aiCheck": config.get('aiCheck', {}),
@@ -950,6 +964,7 @@ def _main(argv=None):
         return set(agents)
     setting_many = commands.add_parser("set-agents", help=tr('Seleccionar varios agentes para los componentes del plugin'))
     setting_many.add_argument("agents", type=parse_agents, metavar="ids|none")
+    setting_many.add_argument("--selector", action="store_true")
     commands.add_parser('reconcile-selected', help=tr('Reparar las conexiones de los perfiles marcados, sin instalar nada'))
     prepare = commands.add_parser('prepare-agent', help=tr('Preparar un perfil y, si se pide, usarlo como predeterminado'))
     prepare.add_argument('agent', choices=AGENTS)
@@ -1303,7 +1318,7 @@ def _main(argv=None):
             errors = refresh_connections(config)
             if errors:
                 print(json.dumps(i18n.localize({'ok': False, 'error': '; '.join(errors), 'message': message,
-                                  'data': status(config), 'operation': operation}, i18n.current_language()), ensure_ascii=False))
+                                  'data': panel_snapshot(config), 'operation': operation}, i18n.current_language()), ensure_ascii=False))
                 return 1
         elif args.command == "runtime-update":
             operation = update_runtimes(config, args.component)
@@ -1313,7 +1328,7 @@ def _main(argv=None):
                 message += tr(' Abre sesiones nuevas para cargar las mejoras. Las sesiones abiertas se conservan.')
             if operation["updateErrors"]:
                 print(json.dumps(i18n.localize({"ok": False, "error": "; ".join(operation["updateErrors"]), "message": message,
-                                  "data": status(config), "operation": operation}, i18n.current_language()), ensure_ascii=False))
+                                  "data": panel_snapshot(config), "operation": operation}, i18n.current_language()), ensure_ascii=False))
                 return 1
         elif args.command == "set-agent":
             wanted = {agent for agent in AGENTS if config.get("agents", {}).get(agent, False)}
@@ -1324,7 +1339,11 @@ def _main(argv=None):
             select_agents(config, wanted, reconcile=True)
             message = tr('Agentes guardados. Abre sesiones nuevas.')
         elif args.command == "set-agents":
-            select_agents(config, args.agents)
+            wanted = args.agents
+            if args.selector:
+                enabled_hidden = {agent for agent in HIDDEN_FROM_SELECTOR if config.get("agents", {}).get(agent)}
+                wanted = (wanted - HIDDEN_FROM_SELECTOR) | enabled_hidden
+            select_agents(config, wanted)
             message = tr('Agentes guardados. Abre sesiones nuevas.')
         elif args.command == 'reconcile-selected':
             with after_update_lock() as locked:
@@ -1421,7 +1440,7 @@ def _main(argv=None):
             key = args.command.removesuffix("-all")
             manage_component(config, key, args.action)
             message = tr('Aplicado. Abre sesiones nuevas para usarlo.')
-        print(json.dumps(i18n.localize({"ok": True, "data": status(config), "message": message, "operation": operation}, i18n.resolve(config.get("language", "system"))), ensure_ascii=False))
+        print(json.dumps(i18n.localize({"ok": True, "data": panel_snapshot(config), "message": message, "operation": operation}, i18n.resolve(config.get("language", "system"))), ensure_ascii=False))
         return 0
     except (KeyError, TypeError, AttributeError):
         return failure(tr('La respuesta o configuración del gestor nativo no es compatible. No se marcará la conexión como comprobada.'), operation)

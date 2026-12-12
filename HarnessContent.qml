@@ -25,7 +25,6 @@ ColumnLayout {
   readonly property var fonts: Style.font
   readonly property var summary: root.snapshot.summary || ({text: root.tr("Consultando…"), page: "", state: "pending"})
   readonly property var launcher: root.snapshot.launcher || ({})
-  readonly property var defaultAgent: (root.snapshot.agents || []).find(agent => agent.id === root.launcher.defaultAgent) || ({})
   readonly property string componentId: root.page === "quality" ? "superpowers" : root.page === "tokens" || root.page === "security" ? "local-tools" : root.page === "memory" ? "memory" : root.page === "team" ? "team" : ""
   readonly property var component: (root.snapshot.components || []).find(item => item.id === root.componentId) || ({})
   signal commandRequested(var arguments)
@@ -87,8 +86,9 @@ ColumnLayout {
       Layout.fillWidth: true
       Layout.minimumWidth: 0
       agents: root.snapshot.agents || []
+      hiddenSelectedCount: root.snapshot.hiddenSelectedCount || 0
       busy: root.busy
-      onSelectionRequested: ids => root.commandRequested(["set-agents", ids.length ? ids.join(",") : "none"])
+      onSelectionRequested: ids => root.commandRequested(["set-agents", ids.length ? ids.join(",") : "none", "--selector"])
     }
     Item {
       visible: root.page !== ""
@@ -224,7 +224,7 @@ ColumnLayout {
             objectName: "launch-default"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: root.defaultAgent.name ? root.tr("▶ Abrir {nombre}", {nombre: root.defaultAgent.name}) : root.tr("▶ Abrir predeterminado")
+            text: root.launcher.defaultAgentName ? root.tr("▶ Abrir {nombre}", {nombre: root.launcher.defaultAgentName}) : root.tr("▶ Abrir predeterminado")
             focusable: true
             enabled: !root.busy && !!root.launcher.canLaunch
             onClicked: root.commandRequested(["launch-default"])
@@ -339,6 +339,7 @@ ColumnLayout {
         info: root.snapshot.team || ({})
         agents: root.snapshot.agents || []
         defaultAgent: root.launcher.defaultAgent || ""
+        defaultAgentName: root.launcher.defaultAgentName || ""
         busy: root.busy
         onCommandRequested: arguments => root.commandRequested(arguments)
       }
@@ -389,6 +390,7 @@ ColumnLayout {
         launcher: root.launcher
         team: root.snapshot.team || ({})
         aiCheck: root.snapshot.aiCheck || ({})
+        canCheckAgents: !!root.snapshot.canCheckAgents
         components: root.snapshot.components || []
         lastReconcile: root.snapshot.lastReconcile || ({})
         pluginVersion: root.snapshot.pluginVersion || ""

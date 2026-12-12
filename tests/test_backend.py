@@ -127,16 +127,14 @@ class BackendTests(unittest.TestCase):
         manage_component.assert_not_called()
 
     def test_set_agents_rejects_missing_claude_2_profile(self):
+        self.executable("claude", "mise use -g claude\nexit 99")
         harness.save_config(harness.load_config())
         before = harness.config_path().read_bytes()
-        def installation(agent, inventory):
-            return {"installation": "missing-profile" if agent == "claude-2" else "installed"}
-        result, reply, manage_component, _ = self.run_patched_cli(
-            "set-agents", "claude-2", agent_tool=installation)
-        self.assertEqual(result, 1)
+        result, reply = self.run_cli("set-agents", "claude-2")
+        self.assertEqual(result.returncode, 1)
         self.assertEqual(reply["error"], "Perfil claude-2 no disponible.")
         self.assertEqual(harness.config_path().read_bytes(), before)
-        manage_component.assert_not_called()
+        self.assertFalse((self.root / ".claude-2").exists())
 
     def test_claude_2_profile_uses_its_own_directory_and_the_claude_cli(self):
         home = Path(os.environ["HOME"])
@@ -209,6 +207,31 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(codex["enabled"])
         self.assertFalse(marker.exists())
         self.assertFalse(harness.config_path().parent.exists())
+
+    def test_panel_snapshot_only_lists_selectable_agents(self):
+        config = harness.load_config()
+        config["agents"] = {"claude-2": True, "codex-2": True}
+        harness.save_config(config)
+
+        result, reply = self.run_cli("status")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual([row["id"] for row in reply["data"]["agents"]],
+                         ["claude", "codex", "pi", "muse"])
+        self.assertEqual(harness.load_config()["agents"], config["agents"])
+
+    def test_panel_selection_keeps_enabled_secondary_profiles(self):
+        config = harness.load_config()
+        config["agents"] = {"codex": True, "claude-2": True, "codex-2": True}
+        harness.save_config(config)
+
+        result, reply, _, _ = self.run_patched_cli("set-agents", "none", "--selector")
+
+        self.assertEqual(result, 0)
+        self.assertFalse(any(row["enabled"] for row in reply["data"]["agents"]))
+        self.assertEqual(reply["data"]["hiddenSelectedCount"], 2)
+        self.assertEqual({agent for agent, enabled in harness.load_config()["agents"].items() if enabled},
+                         {"claude-2", "codex-2"})
 
     def test_status_lists_the_usage_windows_of_selected_accounts_from_existing_records(self):
         self.env["XDG_STATE_HOME"] = str(self.root / "state")  # never read the real records

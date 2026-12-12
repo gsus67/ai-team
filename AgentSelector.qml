@@ -8,6 +8,7 @@ Ui.MultiSelect {
   function tr(source, values) { return I18n.tr(root.translations, source, values) }
   objectName: "agent-selector"
   property var agents: []
+  property int hiddenSelectedCount: 0
   property bool busy: false
   readonly property var selectedIds: root.agents.filter(agent => agent.enabled).map(agent => agent.id)
   signal selectionRequested(var ids)
@@ -15,12 +16,14 @@ Ui.MultiSelect {
   showLabel: false
   placeholderText: root.tr("Buscar agente…")
   emptyText: root.tr("Sin agentes")
-  noSelectionText: root.tr("Sin agentes")
+  noSelectionText: root.hiddenSelectedCount === 0 ? root.tr("Sin agentes")
+                 : root.hiddenSelectedCount === 1 ? root.tr("1 agente")
+                 : root.tr("{n} agentes", {n: root.hiddenSelectedCount})
   values: root.selectedIds
   options: root.agents.map(agent => ({value: agent.id, label: agent.installation === "installed" || (agent.installation === "missing-profile" && agent.cliInstalled) ? agent.name : root.tr("{nombre} · no instalado", {nombre: agent.name})}))
   // Up to two names fit the trigger; a longer selection is summarized instead of being clipped.
   triggerLabel: root.selectedIds.length > 2 ? root.tr("{n} agentes", {n: root.selectedIds.length})
-                : root.agents.filter(agent => agent.enabled).map(agent => agent.name).join(", ") || root.tr("Sin agentes")
+                : root.agents.filter(agent => agent.enabled).map(agent => agent.name).join(", ") || root.noSelectionText
 
   // The native label otherwise includes installation hints or a selection count.
   function selectionLabel() { return root.triggerLabel }

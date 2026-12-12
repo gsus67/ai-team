@@ -52,8 +52,6 @@ SMOKE = r'''
   property int teamModelCommands: 0
   property bool piAdvancedChecked: false
   property bool longStatusChecked: false
-  property int selectionCommands: 0
-  property int missingSelectionCommands: 0
   property int messageStep: 0
   property int zeroTouchStep: 0
   property int persistWaits: 0
@@ -64,11 +62,6 @@ SMOKE = r'''
   property double secondMessageAt: 0
   property string secondMessage: ""
   property string expectedError: ""
-
-  Process {
-    id: prepareSecondProfile
-    command: ["mkdir", "-p", Quickshell.env("HOME") + "/.codex-2"]
-  }
 
   function find(object, name, seen) {
     if (!object || seen.indexOf(object) !== -1) return null
@@ -219,20 +212,23 @@ SMOKE = r'''
       if (!agent || agent.installation !== "installed") { fail("Codex not detected"); return }
       var selector = find(harness, "agent-selector", [])
       if (!selector) { fail("Pointer target unavailable: agent-selector"); return }
-      var second = harness.snapshot.agents.find(a => a.id === "codex-2")
       var component = harness.snapshot.components.find(c => c.id === "superpowers")
       var componentToggle = find(harness, "goal-quality", [])
-      if (!second || !component || !componentToggle) { fail("Shared component or second profile missing"); return }
+      if (!component || !componentToggle) { fail("Shared component missing"); return }
 
       if (selectorStep < 2) {
         var selectorContent = find(harness,"harnessContent",[])
         if (selectorStep === 0) {
-          // Busy while the status check that runs when the plugin loads is still going.
-          if (!selector.enabled) return
-          selectorContentHeight = selectorContent.implicitHeight
+          // The startup status can queue after-update before the first layout settles.
+          if (!selector.enabled || harness.snapshot.needsReconnect) return
+          if (selectorContentHeight !== selectorContent.implicitHeight) {
+            selectorContentHeight = selectorContent.implicitHeight
+            return
+          }
           selector.open();selectorStep++;return
         }
         if (!selector.popupOpen) { selector.open();return }
+        if (selector.options.map(option => option.value).join(",") !== "claude,codex,pi,muse") { fail("Unexpected agent selector options"); return }
         if (selectorContent.implicitHeight !== selectorContentHeight) { fail("Opening the agent selector stretched the panel"); return }
         selector.close();selectorStep++;return
       }
@@ -255,7 +251,7 @@ SMOKE = r'''
         languageStep++; return
       }
 
-      if (navigationStep < 28) {
+      if (navigationStep < 26) {
         var click = function(name, button) {
           var item=find(harness,name,[])
           if (!item || !item.visible || !item.enabled) { fail("Pointer target unavailable: " + name); return }
@@ -277,9 +273,6 @@ SMOKE = r'''
           var content=find(harness,"harnessContent",[])
           if (panel.contentWidth > Style.space(380)) { fail("Panel is wider than audio"); return }
           if (!longStatusChecked) {
-            find(harness,"harnessContent",[]).commandRequested.connect(function(args) {
-              if (args[0] === "set-agents") selectionCommands++
-            })
             var longSnapshot=Object.assign({},harness.snapshot)
             longSnapshot.goals=harness.snapshot.goals.map(function(goal) {
               return Object.assign({},goal,{line:"rg, jq listos · ast-grep falta · estado largo para comprobar el recorte"})
@@ -300,17 +293,9 @@ SMOKE = r'''
           selector.changed([])
         } else if (navigationStep === 2) {
           if (agent.enabled || harness.page !== "") { fail("Selector did not deselect independently"); return }
-          // claude-2 has no CLI in the fixture (its launcher is a stub), so it cannot be created by selecting it.
-          // codex-2 may be selected: its CLI is present and selecting it creates the empty profile.
-          var missing = harness.snapshot.agents.find(a => a.id === "claude-2")
-          if (!missing || missing.installation !== "missing-profile" || missing.cliInstalled || missing.enabled) { fail("Profile without CLI must initially be missing and unselected"); return }
-          missingSelectionCommands=selectionCommands
-          // Match the native widget, which writes values before emitting changed.
-          selector.values=["claude-2"]
-          selector.changed(["claude-2"])
-        } else if (navigationStep === 3) {
-          if (selectionCommands !== missingSelectionCommands || harness.snapshot.agents.find(a => a.id === "claude-2").enabled || selector.values.length || harness.page !== "") { fail("Missing profile was submitted or kept selected"); return }
           click("open-settings")
+        } else if (navigationStep === 3) {
+          if (find(harness,"agent-row-claude-2",[]) || find(harness,"agent-row-codex-2",[])) { fail("Secondary profile has a Settings row"); return }
         } else if (navigationStep === 4) {
           if (harness.page !== "settings") { fail("Settings did not open"); return }
           click("agent-row-codex")
@@ -432,14 +417,8 @@ SMOKE = r'''
         } else if (navigationStep === 24) {
           if (harness.page !== "settings") { fail("Context back did not return to settings"); return }
           click("navigation-back")
-        } else if (navigationStep === 25) {
-          if (harness.page !== "") { fail("Settings back did not return home"); return }
-          prepareSecondProfile.running=true
-        } else if (navigationStep === 26) {
-          if (prepareSecondProfile.running) return
-          harness.run(["status"])
         } else {
-          if (second.installation !== "installed") { fail("Second fixture profile not detected"); return }
+          if (harness.page !== "") { fail("Settings back did not return home"); return }
           console.log("HARNESS_NAVIGATION_POINTER_PASS")
         }
         navigationStep++;return
@@ -628,25 +607,26 @@ SMOKE = r'''
         step++
       } else if (step === 3) {
         if (!agent.enabled) { fail("Agent not selected"); return }
-        selector.changed(["codex","codex-2"])
+        harness.run(["set-agent","codex-2","true"])
         step++
       } else if (step === 4) {
-        if (!second.enabled) { fail("Second profile not selected"); return }
+        if (component.selectedCount !== 2 || selector.values.join(",") !== "codex") { fail("Configured profile appeared in the selector or stopped contributing to components"); return }
         harness.run(["status"])
         step++
       } else if (step === 5) {
-        if (!agent.enabled || !second.enabled) { fail("Selection did not survive reload"); return }
-        var defaults = find(harness, "default-agent", [])
+        if (!agent.enabled || component.selectedCount !== 2) { fail("Selection did not survive reload"); return }
         var menu = find(harness, "launcher-menu", [])
         var icon = find(harness, "harness-icon", [])
-        if (!defaults || !menu || !icon) { fail("Native launcher controls missing"); return }
+        if (!menu || !icon) { fail("Native launcher controls missing"); return }
         if (launcherSetupStep < 5) harness.page = launcherSetupStep === 4 ? "" : "settings"
         if (launcherSetupStep === 0) {
           if (harness.snapshot.launcher.defaultAgent || harness.snapshot.launcher.menu.enabled) { fail("Launcher must start unconfigured"); return }
-          defaults.changed("codex-2"); launcherSetupStep++; return
+          harness.run(["set-default-agent","codex-2"]); launcherSetupStep++; return
         }
         if (launcherSetupStep === 1) {
           if (harness.snapshot.launcher.defaultAgent !== "codex-2" || !harness.snapshot.launcher.canLaunch) { fail("Default profile not saved"); return }
+          var defaults = find(harness, "default-agent", [])
+          if (!defaults || defaults.value !== "codex-2" || !defaults.options.some(option => option.value === "codex-2" && option.label === "Codex-2")) { fail("Current hidden default is not shown in Team"); return }
           menu.toggled(); launcherSetupStep++; return
         }
         if (launcherSetupStep === 2) {
@@ -688,8 +668,8 @@ SMOKE = r'''
         if (backupSetupStep === 4) {
           if (harness.snapshot.memory.backupSettings.enabled || !harness.snapshot.memory.timer.prepared) { if (++persistWaits > 12) fail("Timer not removed"); return }
           persistWaits = 0
-          harness.page = "codex-2"
-          if (!find(harness,"authenticate-codex-2",[]).visible) { fail("Native profile authentication action absent"); return }
+          harness.page = "codex"
+          if (!find(harness,"authenticate-codex",[]).visible || find(harness,"authenticate-codex-2",[])) { fail("Unexpected native profile authentication actions"); return }
           harness.page = ""; backupSetupStep++; return
         }
         if (Quickshell.env("AI_HARNESS_MEMORY_SMOKE") === "1") {
@@ -728,11 +708,12 @@ SMOKE = r'''
             harness.page = ""; memoryFlowStep++; return
           }
         }
-        selector.changed(["codex-2"])
+        selector.changed([])
         step++
       } else if (step === 6) {
         if (!exercisedDismissal) { exercisedDismissal = true; harness.close(); return }
-        if (agent.enabled || !second.enabled || component.enabled) { fail("Agent selection changed component or other profile"); return }
+        if (agent.enabled || !harness.snapshot.launcher.canLaunch || component.enabled) { fail("Agent selection changed component or other profile"); return }
+        if (selector.values.length || selector.triggerLabel !== "1 agente") { fail("An active hidden profile is missing from the selector summary"); return }
         shot("main")
       } else if (step === 7) {
         harness.page = "tokens"
@@ -794,6 +775,7 @@ SMOKE = r'''
         shot("memory")
       } else if (step === 11) {
         harness.page = "settings"
+        harness.run(["set-agents","codex"])
         step++
       } else if (step === 12) {
         shot("settings")
@@ -840,8 +822,8 @@ SMOKE = r'''
         }
         if (teamStep === 3 && !teamHoverChecked) {
           // Ui.Button stays hot while disabled: informational rows must not contain a live one.
-          var hoverRow = find(harness,"team-status-codex-2",[])
-          var hoverEntry = find(harness,"team-status-codex-2-open",[])
+          var hoverRow = find(harness,"team-status-codex",[])
+          var hoverEntry = find(harness,"team-status-codex-open",[])
           if (!teamHoverMoved) { pointer.mouseMove(hoverRow,hoverRow.width / 2,hoverRow.height / 2);teamHoverMoved=true;return }
           if (hoverRow.height <= 0 || hoverEntry.visible || hoverEntry.hot) { fail("Informational team row highlights on hover"); return }
           // Keep the pointer off the lists: hovering an option would change keyboard selection.
@@ -1087,6 +1069,7 @@ def main():
         if args.smoke:
             home = directory / "home"
             home.mkdir()
+            (home / ".codex-2").mkdir()
             binaries = directory / "agents"
             binaries.mkdir()
             settings_file = directory / "config/omarchy-ai-team/settings.json"
