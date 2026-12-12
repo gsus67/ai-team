@@ -17,6 +17,7 @@ ColumnLayout {
   property var launcher: ({})
   property var team: ({})
   property var aiCheck: ({})
+  property bool canCheckAgents: false
   property var prices: ({})
   property var components: []
   property var lastReconcile: ({})
@@ -164,7 +165,7 @@ ColumnLayout {
     objectName: "ai-check"
     text: root.tr("Comprobar con IA")
     focusable: true
-    enabled: !root.busy && root.agents.some(agent => agent.enabled && agent.installation === "installed")
+    enabled: !root.busy && root.canCheckAgents
     onClicked: root.commandRequested(["ai-check"])
   }
   Text {

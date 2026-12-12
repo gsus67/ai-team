@@ -273,8 +273,10 @@ class AiCheckTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(harness, 'status', return_value=self.snapshot), contextlib.redirect_stdout(output):
             self.assertEqual(harness.main(['ai-check']), 0)
+        self.assertEqual([row['id'] for row in json.loads(output.getvalue())['data']['agents']], ['claude'])
         stored = harness.load_config()['aiCheck']
         self.assertTrue(stored['checkedAt'])
+        self.assertEqual({row['agent'] for row in stored['results']}, {'claude', 'codex-2'})
         self.assertTrue(all(row['ok'] for row in stored['results']))
         self.calls.clear()
         with patch.object(harness, 'mise_inventory', return_value=({}, '')), \
