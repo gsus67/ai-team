@@ -4,7 +4,7 @@
 
 Omarchy panel that makes your selected AI agents work as one team. It configures the tools you already use and adds no agent, orchestrator or memory engine of its own.
 
-- **Agents:** Claude Code, Codex, Codex-2 and Pi, through their own CLIs, logins and permissions.
+- **Agents:** Claude Code, Codex, Codex-2, Pi, Muse Code and Antigravity, through their own CLIs, logins and permissions.
 - **Team:** assign a model and effort to Plan, Code, Review and Simple tasks, with allowed alternatives if a model does not respond.
 - **Quality:** Superpowers as the working method.
 - **Shared memory:** ECC Memory Vault, local and open source, with one memory per project.
@@ -30,6 +30,8 @@ Remove it with `omarchy plugin remove gsus67.ai-team`. Disable each objective in
 1. Click the bar icon and select your agents. Finish each login in **Settings** if needed.
 2. Turn on the objectives you want. In **Settings → Team**, adjust the models.
 3. Open your agent from the panel and ask in natural language: "let's work on project X". It loads that project's memory, and several projects in one session stay separate.
+
+**Antigravity (`agy`)** supports Review, Simple tasks and Plan in native plan mode. The panel reads the Google AI Pro account quota from `agy usage`. Use **Settings** to sign in.
 
 **Prepare an agent in one step:** in **Settings**, open the agent and press **Prepare and use as default**. On a new install this turns on every goal; if you already have preferences, it keeps them. It only touches that profile and never changes your session, your model or payments. Codex-2 must already exist: no other account is created.
 

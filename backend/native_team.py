@@ -186,12 +186,17 @@ def codex_profiles(profiles):
     return [profile for profile in ('codex-2', 'codex') if profile in profiles] or ['codex']
 
 
+def _worker_recipe(profile, key, arguments, settings_file):
+    command = ['/usr/bin/python3', str(Path(__file__).with_name('context_run.py').resolve()),
+               *(['--settings', str(settings_file)] if settings_file else []),
+               '--agent', profile, '--role', key, '--cwd', '<dir>', '--', *arguments]
+    return shlex.join(command) + ' </dev/null'
+
+
 def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
     # A visible recipe, never a background dispatcher. Resolve current settings at execution.
     def wrapped(profile, arguments):
-        command = ['/usr/bin/python3', str(Path(__file__).with_name('context_run.py').resolve()),
-                   *(['--settings', str(settings_file)] if settings_file else []), '--agent', profile, '--role', key, '--cwd', '<dir>', '--', *arguments]
-        return shlex.join(command)+' </dev/null'
+        return _worker_recipe(profile, key, arguments, settings_file)
     if row['agent'] == 'codex':
         sandbox = 'read-only' if key in ('plan', 'review') else 'workspace-write'
         effort = ['-c', 'model_reasoning_effort='+json.dumps(row['effort'])] if row['effort'] else []
@@ -204,6 +209,8 @@ def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
                                    '--permission-mode', 'plan' if key in ('plan', 'review') else 'acceptEdits']) for profile in claude_profiles(profiles)]
     if row['agent'] == 'muse':
         return muse_commands(key, row, settings_file=settings_file)
+    if row['agent'] == 'antigravity':
+        return antigravity_commands(key, row, settings_file=settings_file)
     # Pi keeps an executable recipe whenever it is assigned, with or without other CLIs.
     provider, model = row['model'].split('/', 1)
     thinking = ['--thinking', row['effort']] if row.get('effort') else []
@@ -221,6 +228,20 @@ def muse_commands(key, row, *, settings_file=None):
     if key == 'code':  # default sandbox + approval stay on; writes are confined to the workspace
         return [shlex.join([*command, 'muse', 'exec', '--approval-mode', 'on-request', '--workspace', '<dir>', *model, *effort, '<encargo>'])+' </dev/null']
     return [shlex.join([*command, 'muse', 'exec', '--approval-mode', 'untrusted', '--disable-write', '--disable-shell', *model, *effort, '<encargo>'])+' </dev/null']
+
+
+def antigravity_commands(key, row, *, settings_file=None):
+    import native_antigravity
+    import team as roles
+
+    if key not in roles.allowed_roles('antigravity'):
+        return ['# Antigravity: encargo pendiente; requiere otra CLI para este papel.']
+    try:
+        model = native_antigravity.model_id(row['model'], row['effort'])
+    except native_antigravity.AntigravityError:
+        return ['# Antigravity: encargo pendiente; revisa el modelo y su esfuerzo.']
+    argv = ['agy', '-p', '<encargo>', '--output-format', 'json', '--model', model, '--mode', 'plan']
+    return [_worker_recipe('antigravity', key, argv, settings_file)]
 
 
 def review_rule(assignments):
@@ -304,6 +325,8 @@ def text(paths, settings_file, team=None):
          +pi_delegation+'Si no puedes garantizar una tarea de lectura, informa del límite.'),
         *(['Muse Code: su ayuda no documenta un sandbox ni el formato de salida de exec; úsalo para Revisar o Tareas sencillas '
            '(solo lectura) y para Programar dentro de su --workspace con el sandbox por defecto; no para Planificar.'] if 'muse' in selected else []),
+        *(['Antigravity: Revisar, Tareas sencillas y Planificar en `--mode plan` (solo lectura según el modo nativo, sin sandbox del sistema); '
+           'no Programar. Si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.'] if 'antigravity' in selected else []),
         '', 'Sustituye <dir> y <encargo> por valores concretos citados como argumentos de shell. '
         'Los comandos siguientes son recetas para la sesión; el plugin nunca los ejecuta.', ''])
     for key in roles.ROLES:

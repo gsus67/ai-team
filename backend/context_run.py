@@ -12,8 +12,10 @@ import context_policy
 import context_state
 from i18n import tr
 import atomic_files
+import native_antigravity
 import native_launcher
 import role_usage
+import team
 
 REPORT_FIELDS = ('status', 'references', 'tests', 'error', 'pending')
 SCHEMA = {'type': 'object', 'properties': {k: {'type': 'string'} for k in REPORT_FIELDS},
@@ -335,27 +337,54 @@ def _muse_prompt_last(arguments):
     return not before.startswith('-') or '=' in before or before in MUSE_FLAGS
 
 
+def _agy_prompt_index(arguments):
+    end = arguments.index('--') if '--' in arguments else len(arguments)
+    switches = [index for index in range(1, end) if arguments[index] in ('-p', '--print')]
+    if len(switches) == 1:
+        index = switches[0] + 1
+        if index < end and arguments[index].strip() and not arguments[index].startswith('-'):
+            return index
+    return None
+
+
 def run(command, agent, role, config, cwd, *, override=None, output=None, profile=None):
     output = output or sys.stdout
     policy = context_policy.resolve(config, role, override=override)
+    if agent == 'antigravity':
+        if role not in team.allowed_roles(agent):
+            raise ValueError(tr('Antigravity no tiene receta para este papel.'))
+        prompt_index = _agy_prompt_index(command)
+        switches = command[1::2]
+        options = dict(zip(switches, command[2::2]))
+        # This fixed recipe applies even when fresh-worker or context policy is off.
+        if (prompt_index is None or prompt_index % 2 != 0 or len(command) != 9
+                or set(switches) != {command[prompt_index-1], '--output-format', '--model', '--mode'}
+                or options.get('--output-format') != 'json' or options.get('--mode') != 'plan'):
+            raise ValueError(tr('La receta de Antigravity requiere un encargo con -p, un modelo explícito, salida JSON y modo plan.'))
+        family, _, effort = options['--model'].rpartition('-')
+        try:
+            native_antigravity.model_id(family, effort)
+        except native_antigravity.AntigravityError as error:
+            raise ValueError(str(error)) from error
     if not policy['enabled']:
         # Exact native behavior, including stdout/stderr, when explicitly disabled.
         os.execvpe(command[0], command, dict(os.environ))
         return 0
     final = None
     fatal = None
-    pi_output = bytearray()
-    pi_overflow = False
+    text_output = bytearray()
+    text_overflow = False
+    whole_output = agent in ('pi', 'muse', 'antigravity')
     prepared, environment, capsule = prepare(command, agent, role, config, cwd, override=override, profile=profile)
     measure = policy['measure_task_tokens'] and capsule is not None
     totals, turns = dict.fromkeys(COUNTERS, 0), 0
     if measure:
         _write_snapshots(capsule['id'], before=_snapshot(agent, dict.fromkeys(COUNTERS, 0), 0))
     with tempfile.TemporaryDirectory(prefix='ai-team-report-schema-') as temporary:
-        schema = Path(temporary)/'report.json'
-        schema.touch(mode=0o600)
-        schema.write_text(json.dumps(SCHEMA))
         if agent in ('codex', 'codex-2'):
+            schema = Path(temporary)/'report.json'
+            schema.touch(mode=0o600)
+            schema.write_text(json.dumps(SCHEMA))
             try:
                 position = prepared.index('exec') + 1
             except ValueError as error:
@@ -363,10 +392,9 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
             prepared[position:position] = ['--json', '--output-schema', str(schema)]
         elif agent == 'claude':
             prepared[1:1] = ['--output-format', 'json', '--json-schema', json.dumps(SCHEMA)]
-        elif agent == 'muse':
-            # Muse's exec output format is undocumented: its text is read whole, so the task itself carries the schema.
-            if _muse_prompt_last(prepared):
-                prepared[-1] += '\n\n' + str(tr('Responde solo con un objeto JSON (sin texto ni cercas de código) que cumpla este esquema, con cinco campos de texto: ')) + json.dumps(SCHEMA)
+        elif agent == 'antigravity' or (agent == 'muse' and _muse_prompt_last(prepared)):
+            prompt = prompt_index if agent == 'antigravity' else -1
+            prepared[prompt] += '\n\n' + str(tr('Responde solo con un objeto JSON (sin texto ni cercas de código) que cumpla este esquema, con cinco campos de texto: ')) + json.dumps(SCHEMA)
         elif agent == 'pi':
             pass  # Pi is read as plain text.
         # Raw events are drained and discarded. No transcripts or raw stderr reach the caller.
@@ -378,18 +406,18 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
                     break
                 if len(line) > MAX_EVENT:
                     final = None
-                    if agent in ('pi', 'muse'):
-                        pi_overflow = True
-                        pi_output.clear()
+                    if whole_output:
+                        text_overflow = True
+                        text_output.clear()
                     while line and not line.endswith(b'\n'):
                         line = child.stdout.readline(MAX_EVENT+1)
                     continue
-                if agent in ('pi', 'muse'):
-                    if len(pi_output) + len(line) > MAX_EVENT:
-                        pi_overflow = True
-                        pi_output.clear()
-                    elif not pi_overflow:
-                        pi_output.extend(line)
+                if whole_output:
+                    if len(text_output) + len(line) > MAX_EVENT:
+                        text_overflow = True
+                        text_output.clear()
+                    elif not text_overflow:
+                        text_output.extend(line)
                     continue
                 try:
                     event = json.loads(line)
@@ -412,10 +440,16 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
                 except (ValueError, TypeError, KeyError, AttributeError):
                     continue
             code = child.wait()
-        if agent in ('pi', 'muse') and not pi_overflow:
+        if whole_output and not text_overflow and not code:
             try:
-                final = _report(pi_output.decode('utf-8'))
-            except (ValueError, UnicodeError, TypeError):
+                response = text_output.decode('utf-8')
+                if agent == 'antigravity':
+                    response, failure = native_antigravity.read_result(response)
+                    if failure:
+                        fatal = str(tr('Antigravity no confirmó el éxito de la ejecución.'))
+                if not fatal:
+                    final = _report(response)
+            except (ValueError, RecursionError, TypeError):
                 final = None
     if measure:
         # Without a single counted event the totals are unknown, never an invented zero.
@@ -438,7 +472,7 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--settings')
-    parser.add_argument('--agent', choices=('claude', 'claude-2', 'codex', 'codex-2', 'pi', 'muse'), required=True)
+    parser.add_argument('--agent', choices=('claude', 'claude-2', 'codex', 'codex-2', 'pi', 'muse', 'antigravity'), required=True)
     parser.add_argument('--role', choices=context_policy.ROLES, required=True)
     parser.add_argument('--cwd', required=True)
     parser.add_argument('--context-override', type=json.loads)
