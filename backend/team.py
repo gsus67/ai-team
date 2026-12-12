@@ -6,7 +6,10 @@ import copy
 import re
 
 ROLES = ('plan', 'code', 'review', 'simple')
+SECOND_CODER = 'code2'
+ALL_ROLES = (*ROLES, SECOND_CODER)
 LABELS = dict(zip(ROLES, (tr('Planificar'), tr('Programar'), tr('Revisar'), tr('Tareas sencillas'))))
+LABELS[SECOND_CODER] = tr('Programar 2')
 CLAUDE_MODELS = ('fable', 'opus', 'sonnet', 'haiku')
 # Aliases stay the stored/CLI value; versions only decorate the UI (ids: claude-<alias>-<major>-<minor>).
 CLAUDE_VERSIONS = {'fable': '5.1', 'opus': '5.5', 'sonnet': '5.5', 'haiku': '5.5'}
@@ -21,14 +24,19 @@ MUSE_ROLES = ('review', 'simple', 'code')  # roles with an executable Muse recip
 ANTIGRAVITY_ROLES = ('review', 'simple', 'plan', 'code')
 STRONG_ORDER = (('claude', 'opus'), ('codex', 'sol'), ('claude', 'sonnet'), ('codex', 'luna'))
 WRITING_ORDER = (*STRONG_ORDER, ('pi', ''))
-FALLBACK_ORDER = {'plan': WRITING_ORDER, 'code': WRITING_ORDER,
+FALLBACK_ORDER = {'plan': WRITING_ORDER, 'code': WRITING_ORDER, SECOND_CODER: WRITING_ORDER,
                   'review': (('claude', 'sonnet'), ('claude', 'opus'), ('codex', 'sol'), ('codex', 'luna'), ('pi', '')),
                   'simple': (('pi', ''), ('claude', 'haiku'), ('codex', 'luna'), ('claude', 'sonnet'))}
 ROLE_EFFORTS = dict(zip(ROLES, ('xhigh', 'high', 'high', 'medium')))
+ROLE_EFFORTS[SECOND_CODER] = ROLE_EFFORTS['code']
 
 
 class TeamError(Exception):
     pass
+
+
+def kind(role) -> str:
+    return 'code' if role == SECOND_CODER else role
 
 
 def allowed_roles(agent):
@@ -72,6 +80,8 @@ def newest_codex(catalog, family):
 def options(selected, catalog, free_pi, paid_ok):
     result = []
     for agent in families(selected):
+        allowed = allowed_roles(agent)
+        roles = [*allowed, *([SECOND_CODER] if 'code' in allowed else [])]
         if agent == 'claude':
             models = [(model, CLAUDE_EFFORTS) for model in CLAUDE_MODELS]
         elif agent == 'codex':
@@ -91,8 +101,8 @@ def options(selected, catalog, free_pi, paid_ok):
             label = AGENT_NAMES[agent] + ' · ' + display
             if paid: label = tr('{modelo} · de pago', modelo=label)
             result.append(dict(agent=agent, model=model, display=display, efforts=list(efforts), label=label, paid=paid,
-                               roles=list(allowed_roles(agent)),
-                               recommendedEfforts={key: recommended_effort(key, efforts) for key in ROLES}))
+                               roles=roles,
+                               recommendedEfforts={key: recommended_effort(key, efforts) for key in ALL_ROLES}))
     return result
 
 
@@ -168,15 +178,17 @@ def codex_version(row):
 def alternatives(key, roles, options, limit=3):
     """Ordered free or subscription models for a role; writing roles use Pi only when it works alone."""
     main = roles.get(key)
-    if not main:
+    if not main and key != SECOND_CODER:
         return []
     # A reviewer must stay independent of whoever writes, in both directions.
-    others = [roles.get(name) for name in {'review': ('code', 'simple'), 'code': ('review',)}.get(key, ())]
+    independent_of = {'review': ('code', SECOND_CODER, 'simple'), 'code': ('review',),
+                      SECOND_CODER: ('code', 'review')}
+    others = [roles.get(name) for name in independent_of.get(key, ())]
     # Whoever reviews and whoever plans stay in different families while another one exists.
     counterpart = roles.get({'review': 'plan', 'plan': 'review'}.get(key))
     pi_alone = all(row['agent'] == 'pi' for row in options)
     allowed = [row for row in options if not row['paid'] and not same_model(row, main)
-               and (row['agent'] != 'pi' or key not in ('plan', 'code') or pi_alone)
+               and (row['agent'] != 'pi' or kind(key) not in ('plan', 'code') or pi_alone)
                and not any(same_model(row, other) for other in others)
                and not (same_family(row, counterpart) and other_family(row['agent'], options))]
     # Free models with levels first: they let the role keep its effort.
@@ -188,6 +200,13 @@ def alternatives(key, roles, options, limit=3):
         if agent == 'codex' and matches: matches = [max(matches, key=codex_version)]
         ordered += [row for row in matches if row in allowed and row not in ordered]
     return [dict(agent=row['agent'], model=row['model'], effort=row['recommendedEfforts'][key]) for row in ordered[:limit]]
+
+
+def second_recommendation(roles, choices):
+    for row in choices:
+        if (row['agent'], row['model']) == ('antigravity', 'gemini-4-neon'):
+            return dict(agent=row['agent'], model=row['model'], effort=row['recommendedEfforts'][SECOND_CODER])
+    return next(iter(alternatives(SECOND_CODER, roles, choices, limit=1)), None)
 
 
 def usage_guard(config):
@@ -210,16 +229,26 @@ def set_github_flow(config, enabled):
     config['githubFlow'] = enabled
 
 
+def second_coder(config) -> bool:
+    return config.get('secondCoder') is True
+
+
+def set_second_coder(config, enabled):
+    if type(enabled) is not bool:
+        raise TeamError(tr('La opción de Programar 2 debe ser booleana.'))
+    config['secondCoder'] = enabled
+
+
 def effective(config, selected, catalog, free_pi):
     recommendations, warnings = recommend(selected, catalog, free_pi)
     choices = options(selected, catalog, free_pi, config.get('piPaidApproved', False))
     warnings = [warning for warning in warnings if getattr(warning, 'source', str(warning)) != 'No hay revisión independiente: Programar y Revisar usan el mismo modelo.']
     warnings.extend(config.get('team', {}).get('notices', []))
     roles = {}
-    for key in ROLES:
-        recommended = recommendations.get(key)
+    for key in ALL_ROLES if second_coder(config) else ROLES:
+        recommended = second_recommendation(roles, choices) if key == SECOND_CODER else recommendations.get(key)
         stored = config.get('team', {}).get('roles', {}).get(key, {})
-        manual = bool(stored.get('manual')) and key in allowed_roles(stored.get('agent'))
+        manual = bool(stored.get('manual')) and kind(key) in allowed_roles(stored.get('agent'))
         value = {field: stored.get(field, '') for field in ('agent', 'model', 'effort')} if manual else recommended
         if manual and value['agent'] == 'pi':
             # The catalog decides which free models have levels and can change after the role was saved.
@@ -243,6 +272,10 @@ def effective(config, selected, catalog, free_pi):
         warning = tr('No hay revisión independiente: Programar y Revisar usan el mismo modelo.')
         independence.append(warning)
         if warning not in warnings: warnings.append(warning)
+    if same_model(roles.get(SECOND_CODER), review):
+        warning = tr('No hay revisión independiente: Programar 2 y Revisar usan el mismo modelo.')
+        independence.append(warning)
+        warnings.append(warning)
     if same_family(plan, review):
         name = AGENT_NAMES[plan['agent']]
         independence.append(tr('Planificar y Revisar son de la misma familia ({familia}): Revisar debería ser de otra.', familia=name)
@@ -254,13 +287,14 @@ def effective(config, selected, catalog, free_pi):
     if any(row['agent'] == 'codex' and row['effort'] == 'ultra' for row in roles.values()):
         warnings.append(tr('Ultra hace que Codex reparta el trabajo por su cuenta: rompe el reparto del equipo y gasta tokens por partida doble.'))
     return {'enabled': config.get('team', {}).get('enabled', False), 'githubFlow': github_flow(config),
-            'roles': roles, 'options': choices, 'warnings': warnings, 'independence': independence}
+            'secondCoder': second_coder(config), 'roles': roles, 'options': choices,
+            'warnings': warnings, 'independence': independence}
 
 
 def set_role(config, role, agent, model, effort, *, selected, catalog, free_pi, paid_ok):
-    if role not in ROLES:
+    if role not in ALL_ROLES:
         raise TeamError(tr('El papel de equipo no es válido.'))
-    if role not in allowed_roles(agent):
+    if kind(role) not in allowed_roles(agent):
         if agent == 'muse':
             raise TeamError(tr('Muse no tiene receta para este papel.'))
         raise TeamError(tr('Antigravity no tiene receta para este papel.'))

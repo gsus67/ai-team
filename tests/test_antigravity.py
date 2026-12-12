@@ -2,6 +2,7 @@
 
 import contextlib
 from datetime import datetime, timezone
+import importlib.util
 import io
 import json
 import os
@@ -299,6 +300,33 @@ class AntigravityRolesTests(StubProfile):
             self.assertEqual(harness.main(['team-set', 'code', 'antigravity', 'gemini-4-neon', '--effort', 'high']), 0)
         self.assertEqual(harness.load_config()['team']['roles']['code'], {**self.row, 'manual': True})
 
+    def test_second_coder_command_saves_switch_and_syncs_only_enabled_team(self):
+        harness.save_config({'schemaVersion': 1, 'agents': {'antigravity': True}})
+        with patch.object(harness, 'manage_component') as manage, \
+                patch.object(harness, 'status', return_value={}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(harness.main(['team-second-coder', 'true']), 0)
+            config = harness.load_config()
+            self.assertIs(config.get('secondCoder'), True)
+            manage.assert_not_called()
+            config['team'] = {'enabled': True, 'roles': {'code2': {**self.row, 'manual': True}}}
+            harness.save_config(config)
+            self.assertEqual(harness.main(['team-second-coder', 'false']), 0)
+            config = harness.load_config()
+            self.assertIs(config.get('secondCoder'), False)
+            self.assertEqual(config['team']['roles']['code2'], {**self.row, 'manual': True})
+            manage.assert_called_once_with(config, 'team', 'sync')
+
+    def test_team_set_command_persists_antigravity_for_code2(self):
+        harness.save_config({'schemaVersion': 1, 'agents': {'antigravity': True}})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(harness.main(['team-set', 'code2', 'antigravity', 'gemini-4-neon', '--effort', 'high']), 0)
+        self.assertEqual(harness.load_config()['team']['roles']['code2'], {**self.row, 'manual': True})
+
+    def test_settings_reject_unknown_coder_role(self):
+        harness.save_config({'schemaVersion': 1, 'team': {'roles': {'code3': {**self.row, 'manual': True}}}})
+        with self.assertRaises(harness.HarnessError):
+            harness.load_config()
+
     def test_generated_skill_describes_native_modes_and_limits(self):
         state = {'selected': ['antigravity'], 'roles': {'review': self.row, 'code': self.row}}
         skill = native_team.text({'profile': 'claude'}, self.root / 'settings.json', team=state)
@@ -325,6 +353,18 @@ class AntigravityRunTests(StubProfile):
         out = io.StringIO()
         code = context_run.run([str(binary), *args], 'antigravity', role, config or {}, self.root, output=out)
         return code, json.loads(out.getvalue())
+
+    def test_generated_second_coder_recipe_passes_context_run_validation(self):
+        row = dict(agent='antigravity', model='gemini-4-neon', effort='high')
+        skill = native_team.text({'profile': 'claude'}, self.root / 'settings.json',
+                                 team={'selected': ['antigravity'], 'roles': {'code2': row}})
+        _, marker, recipe = skill.partition('\nProgramar 2:\n```sh\n')
+        self.assertTrue(marker)
+        argv = shlex.split(recipe.splitlines()[0].removesuffix(' </dev/null'))
+        cli = argv[argv.index('--') + 1:]
+        self.assertEqual(cli[0], 'agy')
+        binary = self.stub(stdout=json.dumps(self.payload()))
+        self.assertEqual(self.run_report(binary, cli[1:], role=argv[argv.index('--role') + 1]), (0, self.report))
 
     def test_schema_goes_after_the_print_switch_with_fresh_workers_on_or_off(self):
         binary = self.stub(stdout=json.dumps(self.payload(), indent=2))
@@ -434,6 +474,68 @@ class AntigravityRunTests(StubProfile):
                 self.assertEqual(report['status'], 'failed')
                 self.assertEqual(report['references'], '')
 
+    def test_prompt_instructs_antigravity_not_to_use_shell(self):
+        binary = self.stub(stdout=json.dumps(self.payload()))
+        flags = [*self.flags[:-1], 'accept-edits']
+        for language, expected in (
+            ('es', 'No ejecutes comandos de shell (en modo headless se deniegan); usa solo tus herramientas de leer y editar archivos; las pruebas las ejecuta quien dirige.'),
+            ('en', 'Do not run shell commands (they are denied in headless mode); use only your file reading and editing tools; tests are run by the lead.'),
+        ):
+            with self.subTest(language=language), i18n.using(language):
+                self.calls.unlink(missing_ok=True)
+                self.assertEqual(self.run_report(binary, ['-p', 'task', *flags], role='code'), (0, self.report))
+                [recorded] = self.recorded()
+                self.assertIn(expected, recorded[2])
+                schema = json.loads(recorded[2][recorded[2].index('{'):])
+                self.assertEqual(set(schema['required']), set(self.report))
+
+    def test_empty_response_with_denied_actions_reports_headless_permission_error(self):
+        payload = {**self.payload(response=''),
+                   'denied_actions': [{'display_name': 'Bash'}, {'display_name': 'Bash'}, {'display_name': 'Write'}]}
+        raw = json.dumps(payload)
+        self.assertEqual(native_antigravity.read_result(raw), ('', None))
+        self.assertEqual(native_antigravity.denied_names(raw), ['Bash', 'Write'])
+        binary = self.stub(stdout=raw)
+        for language, fragment in (('es', 'denegó acciones por falta de permiso en modo headless'),
+                                   ('en', 'denied actions due to missing permissions in headless mode')):
+            with self.subTest(language=language), i18n.using(language):
+                code, report = self.run_report(binary, ['-p', 'task', *self.flags])
+                self.assertEqual(code, 1)
+                self.assertEqual(report['status'], 'failed')
+                self.assertEqual(report['references'], '')
+                self.assertIn(fragment, report['error'])
+                self.assertIn('Bash', report['error'])
+                self.assertIn('Write', report['error'])
+                self.assertNotIn('informe final', report['error'])
+        many = json.dumps({'denied_actions': [{'display_name': f'Tool{i}_' + 'x' * 50} for i in range(8)] + ['bad', {}]})
+        bounded = native_antigravity.denied_names(many)
+        self.assertEqual(len(bounded), native_antigravity.MAX_DENIED_NAMES)
+        self.assertTrue(all(len(name) <= native_antigravity.MAX_DENIED_NAME_LEN for name in bounded))
+
+    def test_denied_names_strips_control_characters_and_ignores_empty_results(self):
+        raw = json.dumps({'denied_actions': [
+            {'display_name': '\x1b[31mBash\x1b[0m'},
+            {'display_name': '\x1b\x07\x00'},
+            {'display_name': '\x1b \x07'},
+            {'display_name': '\x1b' * (native_antigravity.MAX_DENIED_NAME_LEN + 5) + 'Write'},
+        ]})
+        names = native_antigravity.denied_names(raw)
+        self.assertEqual(names, ['[31mBash[0m', 'Write'])
+        self.assertTrue(all('\x1b' not in name and name.isprintable() for name in names))
+
+    def test_without_denied_actions_or_with_valid_report_behavior_is_unchanged(self):
+        with i18n.using('es'):
+            for payload in (self.payload(response=''), {**self.payload(response=''), 'denied_actions': []}):
+                with self.subTest(denied='denied_actions' in payload):
+                    binary = self.stub(stdout=json.dumps(payload))
+                    code, report = self.run_report(binary, ['-p', 'task', *self.flags])
+                    self.assertEqual(code, 1)
+                    self.assertEqual(report['status'], 'failed')
+                    self.assertEqual(report['error'], 'El obrero no entregó el informe final de cinco campos.')
+        with_report = {**self.payload(), 'denied_actions': [{'display_name': 'Bash'}]}
+        binary = self.stub(stdout=json.dumps(with_report))
+        self.assertEqual(self.run_report(binary, ['-p', 'task', *self.flags]), (0, self.report))
+
 
 class AntigravityUsageTests(StubProfile):
     reset = '2026-12-19T03:33:25Z'
@@ -458,6 +560,52 @@ class AntigravityUsageTests(StubProfile):
              ('Claude and GPT models · Weekly (7-day)', 0, ''),
              ('Claude and GPT models · 5h', 0, '')],
         )
+
+    def session_quota(self):
+        path = Path(__file__).resolve().parents[1] / 'tools/session_usage.py'
+        spec = importlib.util.spec_from_file_location('session_usage_cli', path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        with patch.object(sys, 'argv', [str(path), '--profile', 'antigravity']), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                code = cli.main()
+            except SystemExit as error:
+                self.fail(f'No se pudo consultar la cuota de antigravity: {error.code} {err.getvalue().splitlines()[-1]}')
+        return code, json.loads(out.getvalue())
+
+    def test_session_usage_converts_remaining_tsv_to_used_percent(self):
+        binary = self.stub(stdout=self.usage)
+        code, result = self.session_quota()
+        self.assertEqual(self.recorded(), [[str(binary), 'usage']])
+        self.assertEqual(code, 0)
+        self.assertTrue(result['ok'])
+        self.assertFalse(result['handoffRequired'])
+        self.assertTrue(result['availableForContinuation'])
+        self.assertEqual(result['windows']['fiveHour']['usedPercent'], 2)
+        self.assertEqual(result['windows']['weekly']['remainingPercent'], 98)
+        self.assertEqual(result['windows']['weekly']['resetsAt'], self.reset)
+
+    def test_session_usage_uses_gemini_thresholds_inclusive(self):
+        for five_hour, weekly, handoff in (('5.01%', '2.01%', False), ('5%', '98%', True), ('98%', '2%', True)):
+            with self.subTest(five_hour=five_hour, weekly=weekly):
+                sample = self.usage.replace('Five Hour Limit Remaining\t98%', f'Five Hour Limit Remaining\t{five_hour}')
+                sample = sample.replace('Weekly Limit Remaining\t98%', f'Weekly Limit Remaining\t{weekly}')
+                self.stub(stdout=sample.replace('100%', '0%'))  # Unrelated models are exhausted.
+                code, result = self.session_quota()
+                self.assertEqual(code, 0)
+                self.assertIs(result['handoffRequired'], handoff)
+                self.assertIs(result['availableForContinuation'], not handoff)
+
+    def test_session_usage_reports_unknown_without_verified_gemini_windows(self):
+        for stdout, status in ((self.usage, 1), ('', 0), (self.usage.split('\n', 1)[1], 0)):
+            with self.subTest(stdout=bool(stdout), status=status):
+                self.stub(stdout=stdout, code=status)
+                code, result = self.session_quota()
+                self.assertEqual(code, 1)
+                self.assertFalse(result['ok'])
+                self.assertIsNone(result['handoffRequired'])
+                self.assertNotIn('windows', result)
 
     def test_parse_usage_rejects_invalid_rows(self):
         invalid_usage = (

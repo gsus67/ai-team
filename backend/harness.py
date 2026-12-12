@@ -176,9 +176,9 @@ def load_config():
                     or any(not isinstance(notice, str) for notice in plugins.get('notices', []))):
                 raise HarnessError(tr('Preferencias de equipo inválidas; se conservan.'))
             for role, row in plugins.get('roles', {}).items():
-                if (role not in team.ROLES or not isinstance(row, dict) or row.get('manual') is not True
+                if (role not in team.ALL_ROLES or not isinstance(row, dict) or row.get('manual') is not True
                         or row.get('agent') not in tuple(team.AGENT_NAMES)
-                        or (row['agent'] == 'antigravity' and role not in team.allowed_roles(row['agent']))
+                        or (row['agent'] == 'antigravity' and team.kind(role) not in team.allowed_roles(row['agent']))
                         or any(not isinstance(row.get(field), str) for field in ('model', 'effort'))):
                     raise HarnessError(tr('Papeles de equipo inválidos; se conservan.'))
             plugins = {key: row for key, row in plugins.items() if key not in ('enabled', 'roles', 'notices')}
@@ -1059,10 +1059,12 @@ def _main(argv=None):
     usage_guard.add_argument('percent', type=int)
     team_github = commands.add_parser('team-github', help=tr('Activar o desactivar el flujo GitHub por tarea'))
     team_github.add_argument('enabled', choices=('true', 'false'))
+    team_second_coder = commands.add_parser('team-second-coder', help=tr('Activar o desactivar Programar 2'))
+    team_second_coder.add_argument('enabled', choices=('true', 'false'))
     usage_window_command = commands.add_parser('usage-window', help=tr('Elegir la ventana de medición del consumo'))
     usage_window_command.add_argument('days', type=int, choices=usage_start.WINDOW_DAYS)
     team_set = commands.add_parser('team-set', help=tr('Elegir el modelo de un papel'))
-    team_set.add_argument('role', choices=team.ROLES)
+    team_set.add_argument('role', choices=team.ALL_ROLES)
     team_set.add_argument('agent', choices=tuple(team.AGENT_NAMES))
     team_set.add_argument('model')
     team_set.add_argument('--effort', default='')
@@ -1304,6 +1306,12 @@ def _main(argv=None):
             if config.get('team', {}).get('enabled'):
                 manage_component(config, 'team', 'sync')
             message = tr('Flujo GitHub guardado.')
+        elif args.command == 'team-second-coder':
+            team.set_second_coder(config, args.enabled == 'true')
+            save_config(config)
+            if config.get('team', {}).get('enabled'):
+                manage_component(config, 'team', 'sync')
+            message = tr('Programar 2 guardado.')
         elif args.command == 'usage-window':
             config['usageWindowDays'] = args.days
             save_config(config)

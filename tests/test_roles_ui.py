@@ -19,6 +19,31 @@ class RolesUiTests(unittest.TestCase):
         source = (ROOT / 'TeamPage.qml').read_text()
         self.assertIn('filter(option => option.roles.indexOf(role.modelData.id) !== -1)', source)
 
+    def test_second_coder_switch_wires_state_command_and_description(self):
+        source = (ROOT / 'TeamPage.qml').read_text()
+        self.assertIn('text: root.tr("Programar 2")', source)
+        switch = re.search(r'Ui\.ToggleSwitch \{[^}]*objectName: "team-second-coder-switch"[^}]*\}', source, re.S)
+        self.assertIsNotNone(switch)
+        self.assertIn('checked: root.info.secondCoder === true', switch[0])
+        self.assertIn('enabled: !root.busy', switch[0])
+        self.assertIn('onToggled: root.commandRequested(["team-second-coder", String(!checked)])', switch[0])
+        self.assertIn(
+            'text: root.tr("Segundo programador en paralelo; cada escritor trabaja en su propio worktree Git.")',
+            source,
+        )
+        self.assertLess(source.index('objectName: "team-github-switch"'), source.index('objectName: "team-second-coder-switch"'))
+
+    def test_second_coder_role_reuses_delegate_and_shows_only_when_enabled(self):
+        config = {'agents': {'claude': True, 'muse': True, 'antigravity': True}}
+        selected, catalog, free_pi = harness.team_context(config)
+        options = team.options(selected, catalog, free_pi, False)
+        self.assertEqual({row['agent'] for row in options if 'code2' in row['roles']}, {'claude', 'muse', 'antigravity'})
+        source = (ROOT / 'TeamPage.qml').read_text()
+        repeater = re.search(r'Repeater \{\s*model: \[\{id: "plan".*?delegate: ColumnLayout \{.*?Layout\.fillWidth: true', source, re.S)
+        self.assertIsNotNone(repeater)
+        self.assertIn('{id: "code2", label: root.tr("Programar 2 (opcional)")}', repeater[0])
+        self.assertIn('visible: role.modelData.id !== "code2" || root.info.secondCoder === true', repeater[0])
+
     def test_usage_page_shows_cache_partial_totals_muse_and_plugin_only_note(self):
         source = (ROOT / 'RolesPage.qml').read_text()
         for wanted in ('roles-total-cache', 'modelData.cache', 'partialTotal', 'Muse tiene su propia fila',

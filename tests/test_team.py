@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import team
+import harness
 
 
 def role(agent, model, effort=''):
@@ -14,6 +15,69 @@ def role(agent, model, effort=''):
 CAT = {'codex': [dict(id=model, isDefault=i == 0, supportedReasoningEfforts=[
     {'reasoningEffort': effort} for effort in ('medium', 'high', 'xhigh')])
     for i, model in enumerate(('gpt-6.1-sol', 'gpt-6-luna'))]}
+
+
+class SecondCoderTests(unittest.TestCase):
+    neon = role('antigravity', 'gemini-4-neon', 'high')
+
+    def state(self, config):
+        return team.effective(config, *harness.team_context(config))
+
+    def test_disabled_by_default_with_options_for_both_writers(self):
+        state = self.state({'agents': {'claude': True, 'antigravity': True}})
+        self.assertIs(state.get('secondCoder'), False)
+        self.assertNotIn('code2', state['roles'])
+        self.assertEqual(team.ROLES, ('plan', 'code', 'review', 'simple'))
+        for row in state['options']:
+            self.assertEqual('code2' in row['roles'], 'code' in row['roles'])
+            self.assertEqual(row['recommendedEfforts']['code2'], row['recommendedEfforts']['code'])
+
+    def test_recommends_neon_when_enabled(self):
+        state = self.state({'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True})
+        self.assertEqual(state['roles'].get('code2'), dict(self.neon, manual=False, recommended=self.neon))
+
+    def test_fallback_uses_a_model_distinct_from_both_coder_and_reviewer(self):
+        state = self.state({'agents': {'claude': True, 'codex': True}, 'secondCoder': True})
+        roles = state['roles']
+        self.assertIn('code2', roles)
+        for key in ('code', 'review'):
+            self.assertFalse(team.same_model(roles['code2'], roles[key]))
+
+    def test_manual_choice_survives_turning_off_second_coder(self):
+        config = {'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True}
+        selected, catalog, free_pi = harness.team_context(config)
+        args = dict(selected=selected, catalog=catalog, free_pi=free_pi, paid_ok=False)
+        self.assertIn('code2', team.options(selected, catalog, free_pi, False)[0]['roles'])
+        team.set_role(config, 'code2', 'antigravity', 'gemini-4-neon', 'high', **args)
+        stored = dict(self.neon, manual=True)
+        self.assertEqual(config['team']['roles']['code2'], stored)
+        self.assertTrue(self.state(config)['roles']['code2']['manual'])
+        with self.assertRaises(team.TeamError):
+            team.set_role(config, 'code3', 'antigravity', 'gemini-4-neon', 'high', **args)
+        team.set_second_coder(config, False)
+        self.assertNotIn('code2', self.state(config)['roles'])
+        self.assertEqual(config['team']['roles']['code2'], stored)
+
+    def test_second_coder_sharing_reviewer_model_warns(self):
+        config = {'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True,
+                  'team': {'roles': {'review': dict(self.neon, manual=True)}}}
+        self.assertIn('No hay revisión independiente: Programar 2 y Revisar usan el mismo modelo.',
+                      self.state(config)['independence'])
+
+    def test_second_coder_model_is_excluded_from_review_alternatives(self):
+        state = self.state({'agents': {'claude': True, 'codex': True}, 'secondCoder': True})
+        assignments = {key: state['roles'][key] for key in ('code', 'review')}
+        assignments['code2'] = role('claude', 'sonnet', 'high')
+        alternatives = team.alternatives('review', assignments, state['options'])
+        self.assertEqual(alternatives, [role('codex', 'gpt-6-luna', 'high')])
+
+    def test_switch_requires_a_boolean(self):
+        config = {}
+        self.assertTrue(callable(getattr(team, 'set_second_coder', None)))
+        with self.assertRaises(team.TeamError):
+            team.set_second_coder(config, 'true')
+        team.set_second_coder(config, True)
+        self.assertIs(config.get('secondCoder'), True)
 
 
 class TeamTests(unittest.TestCase):
@@ -120,7 +184,7 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(by_model['pi', 'nous/x:free']['efforts'], [''])
         self.assertEqual(by_model['codex', 'gpt-6.1-sol']['label'], 'Codex · gpt-6.1-sol')
         self.assertEqual(by_model['codex', 'gpt-6.1-sol']['recommendedEfforts'],
-                         dict(plan='xhigh', code='high', review='high', simple='medium'))
+                         dict(plan='xhigh', code='high', review='high', simple='medium', code2='high'))
 
     def test_claude_models_show_name_and_version(self):
         options = team.effective({}, {'claude'}, CAT, [])['options']
