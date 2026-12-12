@@ -1,6 +1,7 @@
 """Native terminal launch and opt-in application entries; no shell or permissions override."""
 
 from i18n import tr
+from host_shell import detect, terminal_command, terminal_cwd_tool
 
 import hashlib
 import json
@@ -132,8 +133,8 @@ def invocation(agent, *, config=None, role='jefe', context_override=None, cwd=No
 
 
 def terminal_cwd():
-    """Directory Omarchy opens a new terminal in; the backend's own cwd if unknown."""
-    tool = shutil.which('omarchy-cmd-terminal-cwd')
+    """Directory the host opens a new terminal in; use the backend's cwd if unknown."""
+    tool = terminal_cwd_tool(detect(which=shutil.which), which=shutil.which)
     if tool:
         try:
             answer = subprocess.run([tool], capture_output=True, text=True, timeout=3, check=False)
@@ -149,27 +150,29 @@ def launch(binary, agent, home, *, arguments=(), config=None, role='jefe', conte
     # Freeze one directory: the context capsule and the terminal must share it.
     cwd = Path(cwd).resolve() if cwd else None
     policy_args, policy_env = invocation(agent, config=config, role=role, context_override=context_override, cwd=cwd)
-    omarchy = shutil.which('omarchy')
-    if not omarchy:
-        raise LauncherError(tr('Omarchy no está disponible para abrir la terminal.'))
+    host = detect(which=shutil.which)
     # uwsm may rebuild the environment. Pass the selected profile inside the
     # terminal command.
-    args = [omarchy, 'launch', 'terminal', '/usr/bin/env',
-            '-u', 'CODEX_HOME', '-u', 'CLAUDE_CONFIG_DIR']
+    inner = ['/usr/bin/env', '-u', 'CODEX_HOME', '-u', 'CLAUDE_CONFIG_DIR']
     frozen = next((x.split('=', 1)[1] for x in policy_env if x.startswith('AI_TEAM_CONTEXT=')), None)
     if frozen:
-        args[4:4] = ['-C', json.loads(frozen)['cwd']]  # env changes directory before running the CLI
+        inner[1:1] = ['-C', json.loads(frozen)['cwd']]
+    elif host.name == 'swayshell' and cwd is not None:
+        inner[1:1] = ['-C', str(cwd)]
     if agent == 'pi':
-        args+=['-u','PI_CODING_AGENT_DIR','PI_CODING_AGENT_DIR='+str(home)]
+        inner += ['-u', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_DIR='+str(home)]
     elif agent in ('muse', 'antigravity'):
         pass  # The CLI reads its own home; the other profiles are cleared above.
     elif agent == 'claude-2':
-        args.append('CLAUDE_CONFIG_DIR='+str(home))
+        inner.append('CLAUDE_CONFIG_DIR='+str(home))
     elif agent != 'claude':
-        args.append('CODEX_HOME='+str(home))
+        inner.append('CODEX_HOME='+str(home))
     elif os.environ.get('CLAUDE_CONFIG_DIR'):
-        args.append('CLAUDE_CONFIG_DIR='+str(home))
-    args += [*policy_env, binary, *policy_args, *arguments]
+        inner.append('CLAUDE_CONFIG_DIR='+str(home))
+    inner += [*policy_env, binary, *policy_args, *arguments]
+    args = terminal_command(host, inner)
+    if args is None:
+        raise LauncherError(tr('No hay Omarchy ni Swayshell para abrir la terminal.'))
     subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
