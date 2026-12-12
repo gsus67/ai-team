@@ -3,6 +3,7 @@
 Reads the records the Omarchy agents panel already maintains in
 ~/.local/state/omarchy/agents/usage/ (read-only; nothing is collected here).
 Muse Code has no such record, so its two windows come from `muse usage --json`.
+Antigravity's account windows come from `agy usage`.
 """
 
 import json
@@ -14,6 +15,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import native_antigravity
 import usage_start
 from i18n import tr
 
@@ -439,11 +441,30 @@ def _muse_record(binary):
     return record
 
 
+def _antigravity_record(binary):
+    limits = native_antigravity.fetch_usage(binary)
+    return {'limits': limits, 'tierLabel': '', 'notice': '' if limits else
+            tr('No se pudo leer el consumo de Antigravity; si la sesión caducó, inicia sesión desde el panel.')}
+
+
 def rows(agents):
     """One row per selected account with a readable record: bar percentages plus the detail shown on click."""
     result = []
     for agent in agents:
         agent_id = agent.get('id')
+        if agent_id == 'antigravity' and agent.get('enabled'):
+            binary = agent.get('binary')
+            if (agent.get('installation') != 'installed' or not isinstance(binary, str)
+                    or not os.path.isabs(binary) or not os.path.isfile(binary) or not os.access(binary, os.X_OK)):
+                continue
+            record = _antigravity_record(binary)
+            limits = record['limits']
+            result.append({'id': agent_id, 'name': 'Antigravity', 'tier': record['tierLabel'],
+                           'five': _window(limits, r'^Gemini Models · 5h$'),
+                           'weekly': _window(limits, r'^Gemini Models · Weekly \(7-day\)$'),
+                           'windows': _windows(limits), 'models': [], 'spend': None,
+                           'notice': record['notice']})
+            continue
         if agent_id == 'muse' and agent.get('enabled'):
             binary = agent.get('binary')
             if agent.get('installation') != 'installed' or not isinstance(binary, str) or not os.path.isabs(binary) or not os.access(binary, os.X_OK):

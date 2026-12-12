@@ -66,6 +66,7 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(reply["ok"])
         self.assertEqual(harness.load_config()["agents"], {
             "claude": False, "codex": True, "codex-2": False, "claude-2": False, "pi": True, "muse": False,
+            "antigravity": False,
         })
         self.assertEqual(manage_component.call_count, len(harness.MANAGED))
         self.assertEqual({call.args[1:] for call in manage_component.call_args_list},
@@ -170,6 +171,7 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(reply["ok"])
         self.assertEqual(harness.load_config()["agents"], {
             "claude": False, "codex": True, "codex-2": False, "claude-2": False, "pi": False, "muse": False,
+            "antigravity": False,
         })
         self.assertEqual(manage_component.call_count, len(harness.MANAGED))
 
@@ -217,7 +219,7 @@ class BackendTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0)
         self.assertEqual([row["id"] for row in reply["data"]["agents"]],
-                         ["claude", "codex", "pi", "muse"])
+                         ["claude", "codex", "pi", "muse", "antigravity"])
         self.assertEqual(harness.load_config()["agents"], config["agents"])
 
     def test_panel_selection_keeps_enabled_secondary_profiles(self):

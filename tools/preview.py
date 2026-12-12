@@ -228,7 +228,7 @@ SMOKE = r'''
           selector.open();selectorStep++;return
         }
         if (!selector.popupOpen) { selector.open();return }
-        if (selector.options.map(option => option.value).join(",") !== "claude,codex,pi,muse") { fail("Unexpected agent selector options"); return }
+        if (selector.options.map(option => option.value).join(",") !== "claude,codex,pi,muse,antigravity") { fail("Unexpected agent selector options"); return }
         if (selectorContent.implicitHeight !== selectorContentHeight) { fail("Opening the agent selector stretched the panel"); return }
         selector.close();selectorStep++;return
       }
@@ -238,14 +238,21 @@ SMOKE = r'''
         var languageSelector = find(harness, "language-selector", [])
         var languageLabel = find(harness, "language-label", [])
         if (!languageSelector || !languageLabel || !languageLabel.visible) { fail("Language settings missing"); return }
+        // Quickshell can report idle before notifying that the language command started.
+        var expectedLanguage = languageStep === 1 ? "en" : "es"
+        if (languageStep > 0 && harness.snapshot.language !== expectedLanguage) {
+          if (++persistWaits > 12) fail("Language change did not complete: " + expectedLanguage)
+          return
+        }
+        persistWaits = 0
         if (languageStep === 0) {
           if (harness.snapshot.language !== "es" || languageLabel.text !== "Idioma") { fail("Spanish label missing"); return }
           languageSelector.changed("en")
         } else if (languageStep === 1) {
-          if (harness.snapshot.language !== "en" || languageLabel.text !== "Language") { fail("English label did not update immediately"); return }
+          if (languageLabel.text !== "Language") { fail("English label did not update immediately"); return }
           languageSelector.changed("es")
         } else {
-          if (harness.snapshot.language !== "es" || languageLabel.text !== "Idioma") { fail("Spanish label did not return immediately"); return }
+          if (languageLabel.text !== "Idioma") { fail("Spanish label did not return immediately"); return }
           harness.page = ""
         }
         languageStep++; return
@@ -1075,7 +1082,7 @@ def main():
             settings_file = directory / "config/omarchy-ai-team/settings.json"
             settings_file.parent.mkdir(parents=True)
             settings_file.write_text('{"schemaVersion":1,"pluginVersion":"previous","language":"es","agents":{},"superpowersEnabled":false,"memoryEnabled":false,"local-toolsEnabled":false,"catalogInstalls":{"rg":{"deps":[]}}}\n')
-            for agent in ("claude", "codex", "pi", "muse"):
+            for agent in ("claude", "codex", "pi", "muse", "agy"):
                 binary = binaries / agent
                 binary.write_text("#!/bin/sh\nexit 99\n")
                 binary.chmod(0o755)

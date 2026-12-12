@@ -1,11 +1,24 @@
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
+import harness
+import team
 
 
 class RolesUiTests(unittest.TestCase):
+    def test_team_picker_uses_backend_role_availability_for_every_provider(self):
+        config = {'agents': {'claude': True, 'muse': True, 'antigravity': True}}
+        selected, catalog, free_pi = harness.team_context(config)
+        options = team.options(selected, catalog, free_pi, False)
+        self.assertEqual({row['agent'] for row in options if 'plan' in row['roles']}, {'claude', 'antigravity'})
+        self.assertEqual({row['agent'] for row in options if 'code' in row['roles']}, {'claude', 'muse', 'antigravity'})
+        source = (ROOT / 'TeamPage.qml').read_text()
+        self.assertIn('filter(option => option.roles.indexOf(role.modelData.id) !== -1)', source)
+
     def test_usage_page_shows_cache_partial_totals_muse_and_plugin_only_note(self):
         source = (ROOT / 'RolesPage.qml').read_text()
         for wanted in ('roles-total-cache', 'modelData.cache', 'partialTotal', 'Muse tiene su propia fila',
