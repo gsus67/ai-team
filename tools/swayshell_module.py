@@ -54,24 +54,59 @@ def _is_excluded(relative_path: Path) -> bool:
     return relative_path.as_posix() in EXCLUDED_FILES
 
 
+def _reject_symlink(source_root: Path, relative_path: Path) -> None:
+    current = source_root
+    for part in relative_path.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'Symlink is not allowed in Swayshell module: {relative_path.as_posix()}')
+
+
 def build(source_root: Path, destination: Path) -> list[Path]:
     source_root = Path(source_root)
     destination = Path(destination)
     if destination.exists():
         if not destination.is_dir() or any(destination.iterdir()):
             raise FileExistsError(f'Destination exists and is not empty: {destination}')
-    else:
-        destination.mkdir(parents=True, exist_ok=True)
 
-    written: list[Path] = []
+    tracked = _tracked_files(source_root)
+    root_files: list[tuple[Path, Path]] = []
+    swayshell_files: list[tuple[Path, Path]] = []
     seen: set[Path] = set()
 
-    for rel in _tracked_files(source_root):
+    for rel in tracked:
+        if rel.parts and rel.parts[0] == 'swayshell':
+            if len(rel.parts) == 1:
+                _reject_symlink(source_root, rel)
+                continue
+            target_rel = rel.relative_to('swayshell')
+            if '__pycache__' in target_rel.parts or target_rel.suffix == '.pyc':
+                continue
+            _reject_symlink(source_root, rel)
+            src = source_root / rel
+            if not src.is_file():
+                continue
+            swayshell_files.append((target_rel, src))
+            continue
+
         if _is_excluded(rel):
             continue
+        _reject_symlink(source_root, rel)
         src = source_root / rel
         if not src.is_file():
             continue
+        root_files.append((rel, src))
+        seen.add(rel)
+
+    for target_rel, _src in swayshell_files:
+        if target_rel in seen:
+            raise FileExistsError(f'Swayshell file collides with root file: {target_rel.as_posix()}')
+        seen.add(target_rel)
+
+    destination.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+
+    for rel, src in root_files:
         target = destination / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         if len(rel.parts) == 1 and rel.suffix == '.qml':
@@ -79,22 +114,12 @@ def build(source_root: Path, destination: Path) -> list[Path]:
         else:
             shutil.copy2(src, target)
         written.append(rel)
-        seen.add(rel)
 
-    swayshell_dir = source_root / 'swayshell'
-    if swayshell_dir.is_dir():
-        for src in sorted(swayshell_dir.rglob('*')):
-            if not src.is_file():
-                continue
-            rel = src.relative_to(swayshell_dir)
-            if '__pycache__' in rel.parts or rel.suffix == '.pyc':
-                continue
-            target = destination / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
-            if rel not in seen:
-                written.append(rel)
-                seen.add(rel)
+    for target_rel, src in swayshell_files:
+        target = destination / target_rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        written.append(target_rel)
 
     return written
 

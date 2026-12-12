@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -217,6 +219,7 @@ class SwayshellModuleTests(unittest.TestCase):
         panel_qml = (ROOT / 'Panel.qml').read_text(encoding='utf-8')
         self.assertRegex(backend_qml, r'\boutputLimit\s*:\s*8388608\b')
         self.assertRegex(backend_qml, r'\btimeoutMs\s*:\s*240000\b')
+        self.assertIn('RuntimeMaxSec=250', backend_qml)
         self.assertRegex(panel_qml, r'\b240000\b')
 
     def test_sway_panel_wires_same_signals_and_dialogs_as_omarchy_panel(self):
@@ -255,3 +258,34 @@ class SwayshellModuleTests(unittest.TestCase):
         widget_qml = (ROOT / 'swayshell/Widget.qml').read_text(encoding='utf-8')
         self.assertIn('Qt.RightButton', widget_qml)
         self.assertRegex(widget_qml, r'["\']launch-default["\']')
+
+    def test_build_rejects_symlinks_in_root_and_swayshell(self):
+        git = shutil.which('git') or '/usr/bin/git'
+        for link_rel, target in (('link.txt', 'real.txt'), ('swayshell/link.txt', '../real.txt')):
+            with self.subTest(link=link_rel), tempfile.TemporaryDirectory() as temp:
+                repo = Path(temp) / 'repo'
+                repo.mkdir()
+                subprocess.run([git, 'init', '-q', str(repo)], check=True, capture_output=True)
+                (repo / 'real.txt').write_text('ok', encoding='utf-8')
+                link = repo / link_rel
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(target)
+                subprocess.run([git, '-C', str(repo), 'add', '.'], check=True, capture_output=True)
+                with self.assertRaises(ValueError):
+                    build(repo, Path(temp) / 'out')
+
+    def test_build_rejects_swayshell_root_collision(self):
+        git = shutil.which('git') or '/usr/bin/git'
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / 'repo'
+            (repo / 'swayshell').mkdir(parents=True)
+            subprocess.run([git, 'init', '-q', str(repo)], check=True, capture_output=True)
+            (repo / 'dup.txt').write_text('root', encoding='utf-8')
+            (repo / 'swayshell' / 'dup.txt').write_text('swayshell', encoding='utf-8')
+            subprocess.run([git, '-C', str(repo), 'add', 'dup.txt'], check=True, capture_output=True)
+            out_ok = Path(temp) / 'out-ok'
+            build(repo, out_ok)
+            self.assertEqual((out_ok / 'dup.txt').read_text(encoding='utf-8'), 'root')
+            subprocess.run([git, '-C', str(repo), 'add', 'swayshell/dup.txt'], check=True, capture_output=True)
+            with self.assertRaises(FileExistsError):
+                build(repo, Path(temp) / 'out-collision')

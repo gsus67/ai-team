@@ -69,6 +69,7 @@ Item {
     const command = [
       "--user", "--collect", "--wait", "--pipe", "--quiet",
       "-p", "Type=exec",
+      "-p", "RuntimeMaxSec=250",
       "--expand-environment=no",
       "--setenv=LANG=" + locale,
       "--setenv=PYTHONDONTWRITEBYTECODE=1",

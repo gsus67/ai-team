@@ -6,7 +6,7 @@ BarModule {
   id: root
 
   icon: "󰀎"
-  tooltip: "AI Team"
+  tooltip: AiTeamBackend.tr("AI Team")
   hasPanel: true
 
   MouseArea {
