@@ -1,4 +1,4 @@
-# Omarchy AI Team — instrucciones de desarrollo
+# AI Team — instrucciones de desarrollo
 
 ## Objetivo y arquitectura
 

@@ -1,8 +1,8 @@
-# Omarchy AI Team
+# AI Team
 
 [Español](README.es.md)
 
-Omarchy panel that makes your selected AI agents work as one team. It configures the tools you already use and adds no agent, orchestrator or memory engine of its own.
+Desktop bar panel that makes your selected AI agents work as one team. It configures the tools you already use and adds no agent, orchestrator or memory engine of its own.
 
 - **Agents:** Claude Code, Codex, Codex-2, Pi, Muse Code and Antigravity, through their own CLIs, logins and permissions.
 - **Team:** assign a model and effort to Plan, Code, Review and Simple tasks, with allowed alternatives if a model does not respond.
