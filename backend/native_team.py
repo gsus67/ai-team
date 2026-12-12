@@ -44,6 +44,8 @@ def instruction(original,paths,enabled,*,team=None):
         command=role_commands('review',review,profiles,only_pi=only_pi)[0] if review else ''
         github_rule=('Con Flujo GitHub por tarea activo, aplica la regla de la skill para issue, rama, commits y PR. '
                      if state.get('githubFlow') is True else '')
+        fallback_intro=('Para la cuota de los escritores, aplica la regla de relevo entre programadores de la skill. '
+                        'En los demás casos, tras' if roles.SECOND_CODER in assignments else 'Tras')
         message=('Con política de contexto activa en papel Jefe usa solo índice ECC y delegación nativa; las lecturas/ejecuciones van a obreros. '
                  'Equipo activo: tú diriges y los modelos del equipo trabajan, también dentro de los pasos de Superpowers. '
                  +('Solo Pi: los modelos de Nous trabajan sin sandbox ni aprobación por herramienta; compruébalo todo en el diff. ' if only_pi else '')
@@ -54,7 +56,8 @@ def instruction(original,paths,enabled,*,team=None):
                  +(': '+command if command else '')+'. '
                  'Si tu sandbox o tus permisos impiden lanzar un encargo, pide el permiso nativo; si no es posible, di claramente que ese papel no se hizo con su modelo: un ayudante interno de tu CLI no cuenta como revisión independiente. '
                  'Lee la skill '+ID+' en '+json.dumps(str(paths['source']/'SKILL.md'),ensure_ascii=False)
-                 +' para los demás comandos y las reglas. Tras los fallos permitidos, detente, informa qué modelo falló y por qué, propón la siguiente alternativa y espera la autorización explícita del usuario. Sin autorización no la lances. Conserva los permisos nativos; nunca de pago sin consentimiento.')
+                 +' para los demás comandos y las reglas. '+fallback_intro
+                 +' los fallos permitidos, detente, informa qué modelo falló y por qué, propón la siguiente alternativa y espera la autorización explícita del usuario. Sin autorización no la lances. Conserva los permisos nativos; nunca de pago sin consentimiento.')
     return native_plugins.instruction_block(original,'team',message if enabled else None)
 
 
@@ -250,7 +253,8 @@ def review_rule(assignments):
     import team as roles
     code, plan, review = assignments.get('code'), assignments.get('plan'), assignments.get('review')
     repeated = []
-    if roles.same_model(code, review): repeated.append('el mismo modelo que programó')
+    if any(roles.same_model(writer, review) for writer in (code, assignments.get(roles.SECOND_CODER))):
+        repeated.append('el mismo modelo que programó')
     if roles.same_family(plan, review): repeated.append('la misma familia que planificó')
     if repeated:
         return ('La elección actual de Revisar repite ' + ' y '.join(repeated) + ': se permite por elección del usuario, pero no hay revisión independiente; infórmalo al terminar. '
@@ -265,9 +269,13 @@ def text(paths, settings_file, team=None):
     selected = state.get('selected', [paths['profile']])
     profiles = [profile for profile in ('codex-2', 'codex', 'claude-2', 'claude') if profile in selected]
     only_pi = roles.only_pi(selected)
+    second_coder = roles.SECOND_CODER in assignments
+    pi_writing_roles = ('plan', 'code', roles.SECOND_CODER) if second_coder else ('plan', 'code')
+    quota_stop = ('Salvo el relevo entre programadores por cuota, ante' if second_coder else 'Ante')
+    quota_command = ['/usr/bin/python3', str(Path(__file__).resolve().parents[1] / 'tools/session_usage.py')]
     # Pi has an executable recipe for exactly the roles assigned to it; only the others stay off limits.
-    pi_has = [key for key in ('plan', 'code') if assignments.get(key, {}).get('agent') == 'pi']
-    pi_off = [roles.LABELS[key] for key in ('plan', 'code') if key not in pi_has]
+    pi_has = [key for key in pi_writing_roles if assignments.get(key, {}).get('agent') == 'pi']
+    pi_off = [roles.LABELS[key] for key in pi_writing_roles if key not in pi_has]
     pi_delegation = ('Pi tiene receta ejecutable para '+' y '.join(roles.LABELS[key] for key in pi_has)+'; ' if pi_has else '')+(
         'no delegues '+' ni '.join(pi_off)+' a Pi. ' if pi_off else '')
     task_rule = (
@@ -285,7 +293,7 @@ def text(paths, settings_file, team=None):
     lines = ['---', 'name: '+ID,
              'description: "Úsala siempre que vayas a cambiar código: encarga programar y revisar a los modelos del equipo, y planificar o tareas sencillas cuando compense."',
              '---', '', '# Equipo por papeles', '']
-    for key in roles.ROLES:
+    for key in roles.ALL_ROLES if second_coder else roles.ROLES:
         row = assignments.get(key)
         lines.append(roles.LABELS[key]+': '+(' · '.join(filter(None, (row['agent'], row['model'], row['effort']))) if row else 'Pendiente; no hay modelo disponible.'))
     lines.extend(['', *(saved_message(warning, 'es') for warning in state.get('warnings', [])), '',
@@ -306,15 +314,32 @@ def text(paths, settings_file, team=None):
         'Usa un worktree Git por escritor paralelo. Los encargos no dejan archivos sueltos: temporales con `mktemp -d`, borrados al terminar, nunca registros en `/tmp` compartido. Con memoria compartida activa, guarda allí el plan y las decisiones para el traspaso; '
         'no captures transcripciones. Informa qué modelo hizo qué y tokens/coste solo si la CLI los reporta. '
         'Modelos nunca de pago sin consentimiento explícito vigente. No cambies modelos o permisos de las sesiones abiertas.',
-        'Codex-2 primero. Ante un error real de cuota, detente e informa; si Codex está seleccionado, propón esa alternativa y espera autorización explícita antes de lanzarla. '
+        *(['Programar 2 es un segundo escritor opcional para repartir en paralelo. Divide el trabajo en partes independientes, sin archivos compartidos. '
+           'Crea un worktree Git por escritor (`git worktree add <ruta> -b <rama>`) y lanza cada receta con `<dir>` en su worktree. '
+           'Si la CLI no puede lanzar procesos en paralelo, hazlo en secuencia y dilo. Al terminar, integra las ramas por merge o PR. '
+           'Si hay conflicto, encarga su resolución a Programar; el Jefe no edita código. Si las partes comparten archivos, usa solo Programar. '
+           'Revisar revisa ambas partes y debe usar un modelo distinto al de cada escritor. '
+           'Programar 2 usa la receta, los permisos y la política de Contexto de Programar (`--role code`).',
+           'Relevo entre programadores: consulta la cuota de cada escritor antes de repartir y entre encargos. '
+           f'Para Antigravity usa `{shlex.join([*quota_command, "--profile", "antigravity"])}`. '
+           f'Para Codex usa `{shlex.join([*quota_command, "--for-handoff", "--profile", "<perfil>"])}` con el perfil de la receta. '
+           'Para otros agentes consulta la cuota nativa. '
+           'Al llegar al 95 % en 5 h o al 98 % semanal, pide al escritor activo que guarde el trabajo y deje un relevo con rama, worktree, archivos tocados y qué falta. '
+           'Si la cuota se agota antes del checkpoint, comprueba el estado exacto del trabajo en el worktree antes de continuar. '
+           'Si el otro escritor asignado tiene cuota confirmada por debajo de ambos umbrales, encárgale el trabajo pendiente sin pedir autorización. '
+           'Continúa en el mismo worktree y rama de la tarea tras detener al escritor anterior. '
+           'Si el otro escritor no está asignado, llegó a un umbral, agotó su cuota o no se pudo confirmar su disponibilidad, guarda el relevo, detente, informa y pide autorización. '
+           'Este relevo aplica a la cuota de los escritores; para otros fallos sigue la regla general.'] if second_coder else []),
+        f'Codex-2 primero. {quota_stop} un error real de cuota, detente e informa; si Codex está seleccionado, propón esa alternativa y espera autorización explícita antes de lanzarla. '
         'Si ambas cuentas agotan cuota, avisa y propón otro recomendado permitido; no lo lances sin autorización. Si no existe, pide una decisión. '
         'No inventes cuotas ni actives un proveedor de pago.',
-        *(['Claude Code-2 primero. Ante un error real de cuota, detente e informa; si Claude Code está seleccionado, propón esa alternativa y espera autorización explícita antes de lanzarla. '
+        *([f'Claude Code-2 primero. {quota_stop} un error real de cuota, detente e informa; si Claude Code está seleccionado, propón esa alternativa y espera autorización explícita antes de lanzarla. '
            'Si ambas cuentas agotan cuota, avisa y propón otro recomendado permitido; no lo lances sin autorización. Si no existe, pide una decisión.'] if 'claude-2' in selected else []),
         'Cada papel usa exclusivamente su modelo asignado y sus alternativas enumeradas: está prohibido sustituirlo por otro modelo o por un ayudante interno de la CLI. '
         'Tras un fallo transitorio, reintenta una vez: con dos fallos seguidos del modelo de un papel (el intento inicial y un único reintento), se detiene. '
         'Informa qué modelo falló y por qué, propón la siguiente alternativa de ese papel y espera la autorización explícita del usuario antes de que trabaje. Sin autorización no la lances. '
-        'Cuota agotada, modelo no encontrado o configuración pendiente cuentan como fallo inmediato: no consumen el reintento y exigen la misma parada, información, propuesta y autorización. '
+        +('Para la cuota agotada de los escritores aplica el relevo de arriba. Cuota agotada en otros papeles, ' if second_coder else 'Cuota agotada, ')+
+        'modelo no encontrado o configuración pendiente cuentan como fallo inmediato: no consumen el reintento y exigen la misma parada, información, propuesta y autorización. '
         'Ante permisos denegados o un encargo inválido no cambies de modelo: corrígelo o avisa. '
         + review_rule(assignments) +
         'Informa qué modelo hizo cada papel y qué cambio autorizó el usuario. Si se agotan las alternativas, déjalo pendiente, avisa al usuario y pide una decisión; nunca elijas un modelo fuera de la lista.',
@@ -328,14 +353,16 @@ def text(paths, settings_file, team=None):
            '(solo lectura) y para Programar dentro de su --workspace con el sandbox por defecto; no para Planificar.'] if 'muse' in selected else []),
         *(['Antigravity: Revisar, Tareas sencillas y Planificar en `--mode plan` (agy guarda artefactos en su carpeta interna). '
            'Programar en `--mode accept-edits` sin sandbox del sistema. '
-           'Si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.'] if 'antigravity' in selected else []),
+           +('Para encargos de escritura, aplica el relevo por cuota y la regla general de fallos transitorios. En otros papeles, si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.'
+             if second_coder else 'Si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.')]
+          if 'antigravity' in selected else []),
         '', 'Sustituye <dir> y <encargo> por valores concretos citados como argumentos de shell. '
         'Los comandos siguientes son recetas para la sesión; el plugin nunca los ejecuta.', ''])
-    for key in roles.ROLES:
+    for key in roles.ALL_ROLES:
         row = assignments.get(key)
         if not row: continue
         lines += [roles.LABELS[key]+':', '```sh']
-        lines += role_commands(key, row, profiles, settings_file=settings_file, only_pi=only_pi)
+        lines += role_commands(roles.kind(key), row, profiles, settings_file=settings_file, only_pi=only_pi)
         lines += ['```', '']
         options = roles.alternatives(key, assignments, state.get('options', []))
         if options:
@@ -344,7 +371,7 @@ def text(paths, settings_file, team=None):
                 # One model can take one line per Codex account: the number marks the alternative.
                 # The leading CLI's own family cannot give an independent review of what it wrote.
                 mark = ' (no independiente: es la familia de la CLI que dirige esta sesión)' if key == 'review' and option['agent'] == paths['profile'].removesuffix('-2') else ''
-                lines += ['# '+str(number)+': '+option['model']+mark, *role_commands(key, option, profiles, settings_file=settings_file, only_pi=only_pi)]
+                lines += ['# '+str(number)+': '+option['model']+mark, *role_commands(roles.kind(key), option, profiles, settings_file=settings_file, only_pi=only_pi)]
             lines += ['```', '']
         else:
             lines += [roles.LABELS[key]+' no tiene alternativa permitida: si su modelo falla, queda pendiente; dilo.', '']

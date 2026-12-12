@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 import tempfile
 import unittest
@@ -90,7 +91,7 @@ class NativeTeamTests(unittest.TestCase):
 
     def test_skill_roles_commands_and_rules(self):
         text = self.content()
-        for value in (*team.LABELS.values(), 'gpt-6.1-sol', 'gpt-6-luna', 'opus', '-s workspace-write',
+        for value in (*(team.LABELS[key] for key in team.ROLES), 'gpt-6.1-sol', 'gpt-6-luna', 'opus', '-s workspace-write',
                       '-s read-only', '</dev/null', '--effort high --permission-mode acceptEdits', '--permission-mode plan',
                       'incluso si el papel corresponde', 'worktree', 'no hagas commits', 'nunca de pago'):
             self.assertIn(value, text)
@@ -98,6 +99,48 @@ class NativeTeamTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
         self.assertLess(text.index('CODEX_HOME=' + str(self.root / '.codex-2')),
                         text.index('CODEX_HOME=' + str(self.root / '.codex') + ' '))
+
+    def test_second_coder_skill_uses_writing_recipe_and_separate_worktrees(self):
+        self.config.update(secondCoder=True)
+        self.config['agents']['antigravity'] = True
+        selected, catalog, free_pi = harness.team_context(self.config)
+        state = {**team.effective(self.config, selected, catalog, free_pi), 'selected': sorted(selected)}
+        self.assertEqual(state['roles']['code']['agent'], 'claude')
+        self.assertEqual(state['roles']['review']['agent'], 'codex')
+        skill = self.content(state=state)
+        self.assertIn('Programar 2: antigravity · gemini-4-neon · high', skill)
+        self.assertIn('Crea un worktree Git por escritor', skill)
+        _, marker, recipe = skill.partition('\nProgramar 2:\n```sh\n')
+        self.assertTrue(marker)
+        argv = shlex.split(recipe.splitlines()[0].removesuffix(' </dev/null'))
+        m = argv.index('--')
+        self.assertEqual(argv[m - 6:m], ['--agent', 'antigravity', '--role', 'code', '--cwd', '<dir>'])
+        self.assertEqual(argv[-2:], ['--mode', 'accept-edits'])
+        _, marker, alternatives = skill.partition('\nAlternativas de Programar 2, en orden:\n```sh\n')
+        self.assertTrue(marker)
+        self.assertIn('--role code', alternatives.split('```', 1)[0])
+
+    def test_second_coder_handoff_rule_is_present_only_with_second_coder(self):
+        disabled = self.content()
+        self.assertNotIn('Programar 2', disabled)
+        self.assertNotIn('Relevo entre programadores', disabled)
+        self.config['secondCoder'] = True
+        state = self.state({'claude', 'codex', 'antigravity'})
+        enabled = self.content(state=state)
+        _, marker, handoff = enabled.partition('\nRelevo entre programadores:')
+        self.assertTrue(marker)
+        handoff = handoff.splitlines()[0]
+        quota_tool = Path(__file__).resolve().parents[1] / 'tools/session_usage.py'
+        for args in (['--profile', 'antigravity'], ['--for-handoff', '--profile', '<perfil>']):
+            command = shlex.join(['/usr/bin/python3', str(quota_tool), *args])
+            self.assertIn(f'`{command}`', handoff)
+        for rule in ('antes de repartir y entre encargos',
+                     '95 % en 5 h', '98 % semanal', 'cuota se agota', 'rama, worktree, archivos tocados y qué falta',
+                     'sin pedir autorización', 'mismo worktree y rama', 'pide autorización', 'otros fallos'):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, handoff)
+        startup = native_team.instruction('', native_team.layout('claude'), True, team=state)
+        self.assertIn('relevo entre programadores', startup)
 
     def test_review_independence_text_matches_the_current_choice(self):
         def role(agent, model):
@@ -112,6 +155,10 @@ class NativeTeamTests(unittest.TestCase):
             self.assertIn('no hay revisión independiente', text)
         self.assertIn('Se recomienda', native_team.review_rule(independent))
         self.assertNotIn('Una revisión nunca', native_team.review_rule(independent))
+
+    def test_review_rule_warns_when_second_coder_shares_review_model(self):
+        role = {'agent': 'antigravity', 'model': 'gemini-4-neon', 'effort': 'high'}
+        self.assertIn('el mismo modelo que programó', native_team.review_rule({'code2': role, 'review': role}))
 
     def test_a_task_that_does_not_answer_is_retried_only_once(self):
         text = self.content()

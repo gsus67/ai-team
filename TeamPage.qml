@@ -85,10 +85,12 @@ ColumnLayout {
   }
   Repeater {
     model: [{id: "plan", label: root.tr("Planificar")}, {id: "code", label: root.tr("Programar")},
-      {id: "review", label: root.tr("Revisar")}, {id: "simple", label: root.tr("Sencillas")}]
+      {id: "code2", label: root.tr("Programar 2 (opcional)")}, {id: "review", label: root.tr("Revisar")},
+      {id: "simple", label: root.tr("Sencillas")}]
     delegate: ColumnLayout {
       id: role
       required property var modelData
+      visible: role.modelData.id !== "code2" || root.info.secondCoder === true
       readonly property var current: (root.info.roles || {})[role.modelData.id] || ({})
       readonly property var recommended: role.current.recommended || ({})
       readonly property var roleOptions: (root.info.options || []).filter(option => option.roles.indexOf(role.modelData.id) !== -1)
@@ -270,6 +272,34 @@ ColumnLayout {
   Text {
     Layout.fillWidth: true
     text: root.tr("Cada encargo de Programar y Revisar usa issue, rama, commits pequeños y PR sincronizado.")
+    textFormat: Text.PlainText
+    color: Commons.Color.muted
+    font.family: root.fonts.family
+    font.pixelSize: root.fonts.caption
+    wrapMode: Text.WordWrap
+  }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: root.metrics.xxs
+    Text {
+      Layout.fillWidth: true
+      text: root.tr("Programar 2")
+      textFormat: Text.PlainText
+      color: Commons.Color.foreground
+      font.family: root.fonts.family
+      font.pixelSize: root.fonts.body
+      elide: Text.ElideRight
+    }
+    Ui.ToggleSwitch {
+      objectName: "team-second-coder-switch"
+      checked: root.info.secondCoder === true
+      enabled: !root.busy
+      onToggled: root.commandRequested(["team-second-coder", String(!checked)])
+    }
+  }
+  Text {
+    Layout.fillWidth: true
+    text: root.tr("Segundo programador en paralelo; cada escritor trabaja en su propio worktree Git.")
     textFormat: Text.PlainText
     color: Commons.Color.muted
     font.family: root.fonts.family
