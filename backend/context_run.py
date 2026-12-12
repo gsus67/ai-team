@@ -395,6 +395,8 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
             prepared[1:1] = ['--output-format', 'json', '--json-schema', json.dumps(SCHEMA)]
         elif agent == 'antigravity' or (agent == 'muse' and _muse_prompt_last(prepared)):
             prompt = prompt_index if agent == 'antigravity' else -1
+            if agent == 'antigravity':
+                prepared[prompt] += '\n\n' + str(tr('No ejecutes comandos de shell (en modo headless se deniegan); usa solo tus herramientas de leer y editar archivos; las pruebas las ejecuta quien dirige.'))
             prepared[prompt] += '\n\n' + str(tr('Responde solo con un objeto JSON (sin texto ni cercas de código) que cumpla este esquema, con cinco campos de texto: ')) + json.dumps(SCHEMA)
         elif agent == 'pi':
             pass  # Pi is read as plain text.
@@ -442,16 +444,23 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
                     continue
             code = child.wait()
         if whole_output and not text_overflow and not code:
+            raw = ''
             try:
-                response = text_output.decode('utf-8')
+                raw = text_output.decode('utf-8')
+                response = raw
                 if agent == 'antigravity':
-                    response, failure = native_antigravity.read_result(response)
+                    response, failure = native_antigravity.read_result(raw)
                     if failure:
                         fatal = str(tr('Antigravity no confirmó el éxito de la ejecución.'))
                 if not fatal:
                     final = _report(response)
             except (ValueError, RecursionError, TypeError):
                 final = None
+            if agent == 'antigravity' and final is None and not fatal:
+                denied = native_antigravity.denied_names(raw)
+                if denied:
+                    fatal = str(tr('agy denegó acciones por falta de permiso en modo headless: {acciones}.',
+                                   acciones=', '.join(denied)))
     if measure:
         # Without a single counted event the totals are unknown, never an invented zero.
         _write_snapshots(capsule['id'], after=_snapshot(agent, totals if turns else dict.fromkeys(COUNTERS), turns))
