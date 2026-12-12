@@ -36,6 +36,22 @@ class SecondCoderTests(unittest.TestCase):
         state = self.state({'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True})
         self.assertEqual(state['roles'].get('code2'), dict(self.neon, manual=False, recommended=self.neon))
 
+    def test_second_recommendation_skips_neon_on_code_or_review_conflict(self):
+        choices = team.options(*harness.team_context({'agents': {'claude': True, 'antigravity': True}}), False)
+        self.assertEqual(team.second_recommendation(None, choices), self.neon)
+        self.assertEqual(team.second_recommendation({}, choices), self.neon)
+        no_conflict = {'code': role('claude', 'opus', 'high'), 'review': role('claude', 'sonnet', 'high')}
+        self.assertEqual(team.second_recommendation(no_conflict, choices), self.neon)
+        code_conflict = {'code': self.neon, 'review': role('claude', 'sonnet', 'high')}
+        self.assertEqual(team.second_recommendation(code_conflict, choices), role('claude', 'opus', 'high'))
+        review_conflict = {'code': role('claude', 'opus', 'high'), 'review': self.neon}
+        self.assertEqual(team.second_recommendation(review_conflict, choices), role('claude', 'sonnet', 'high'))
+        state = self.state({'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True,
+                            'team': {'roles': {'code': dict(self.neon, manual=True)}}})
+        self.assertFalse(team.same_model(state['roles']['code2'], self.neon))
+        self.assertEqual(state['roles']['code2'], dict(role('claude', 'opus', 'high'),
+                                                       manual=False, recommended=role('claude', 'opus', 'high')))
+
     def test_fallback_uses_a_model_distinct_from_both_coder_and_reviewer(self):
         state = self.state({'agents': {'claude': True, 'codex': True}, 'secondCoder': True})
         roles = state['roles']
@@ -60,7 +76,8 @@ class SecondCoderTests(unittest.TestCase):
 
     def test_second_coder_sharing_reviewer_model_warns(self):
         config = {'agents': {'claude': True, 'antigravity': True}, 'secondCoder': True,
-                  'team': {'roles': {'review': dict(self.neon, manual=True)}}}
+                  'team': {'roles': {'review': dict(self.neon, manual=True),
+                                     'code2': dict(self.neon, manual=True)}}}
         self.assertIn('No hay revisión independiente: Programar 2 y Revisar usan el mismo modelo.',
                       self.state(config)['independence'])
 
