@@ -19,6 +19,7 @@ ColumnLayout {
   // qmllint enable missing-property
   property var info: ({})
   property var agents: []
+  property var usage: ([])
   property string defaultAgent: ""
   property string defaultAgentName: ""
   property bool busy: false
@@ -108,6 +109,12 @@ ColumnLayout {
         value: effort,
         label: effort === (role.choice.recommendedEfforts || {})[role.modelData.id] ? root.tr("★ {esfuerzo}", {esfuerzo: effort || root.tr("Sin ajuste")}) : effort || root.tr("Sin ajuste")
       }))
+      readonly property var quotaRow: (role.modelData.id === "code" || role.modelData.id === "code2") && root.info.secondCoder === true && !!role.current.agent && Array.isArray(root.usage)
+        ? root.usage.find(row => row.id === role.current.agent) || null
+        : null
+      readonly property var quotaFive: role.quotaRow !== null && role.quotaRow.five !== null && role.quotaRow.five !== undefined ? role.quotaRow.five : null
+      readonly property var quotaWeekly: role.quotaRow !== null && role.quotaRow.weekly !== null && role.quotaRow.weekly !== undefined ? role.quotaRow.weekly : null
+      readonly property bool quotaHigh: (role.quotaFive !== null && role.quotaFive >= 95) || (role.quotaWeekly !== null && role.quotaWeekly >= 98)
       Layout.fillWidth: true
       Layout.minimumWidth: 0
       spacing: Style.space(4)
@@ -176,6 +183,22 @@ ColumnLayout {
             role.choose(selected[0], selected[1], role.current.effort || "")
           }
         }
+      }
+      Text {
+        objectName: "team-quota-" + role.modelData.id
+        Layout.fillWidth: true
+        visible: role.quotaRow !== null
+        text: role.quotaRow === null ? ""
+          : role.quotaHigh
+            ? root.tr("Cuota casi agotada: pasa el trabajo al otro programador. 5 h {cinco} % · semanal {semana} %",
+                {cinco: role.quotaFive === null ? "—" : role.quotaFive, semana: role.quotaWeekly === null ? "—" : role.quotaWeekly})
+            : root.tr("Cuota: 5 h {cinco} % · semanal {semana} %",
+                {cinco: role.quotaFive === null ? "—" : role.quotaFive, semana: role.quotaWeekly === null ? "—" : role.quotaWeekly})
+        textFormat: Text.PlainText
+        color: role.quotaHigh ? Commons.Color.urgent : Commons.Color.muted
+        font.family: root.fonts.family
+        font.pixelSize: root.fonts.caption
+        wrapMode: Text.WordWrap
       }
       Ui.PanelSeparator {
         Layout.fillWidth: true
