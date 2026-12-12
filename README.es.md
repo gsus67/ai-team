@@ -25,6 +25,15 @@ Para actualizar, usa `omarchy plugin update gsus67.ai-team`. Después, el plugin
 
 Para quitarlo, usa `omarchy plugin remove gsus67.ai-team`. Antes, desactiva cada objetivo en el panel para retirar lo que configuró.
 
+### Swayshell
+
+Genera la carpeta del módulo e instálalo con `swayshellctl`:
+
+```sh
+python3 tools/swayshell_module.py build --out /tmp/ai-team
+swayshellctl module install /tmp/ai-team --enable --yes
+```
+
 ## Uso
 
 1. Pulsa el icono de la barra y elige tus agentes. Si hace falta, completa cada sesión en **Ajustes**.

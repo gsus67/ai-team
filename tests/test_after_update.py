@@ -104,6 +104,7 @@ class AfterUpdateTests(unittest.TestCase):
         completed = subprocess.CompletedProcess([], 0, '', '')
         with patch.object(harness.shared_memory, 'inspect_runtime', return_value={'installed': False}), \
              patch.object(harness, 'status', return_value={'components': [{'id': 'superpowers', 'targets': []}]}), \
+             patch.object(harness.shutil, 'which', return_value=None), \
              patch.object(harness.subprocess, 'run', return_value=completed) as run:
             result = harness.update_runtimes({}, 'core')
         self.assertEqual(result['updateErrors'], [])
@@ -113,7 +114,8 @@ class AfterUpdateTests(unittest.TestCase):
 
     def test_status_snapshot_reports_host_and_keeps_omarchy_version(self):
         cli = self.swayshell_cli()
-        code, reply = self.command('status')
+        with patch.object(harness.shutil, 'which', return_value=None):
+            code, reply = self.command('status')
         self.assertEqual(code, 0)
         self.assertEqual(reply['data'].get('host'), {'name': 'swayshell', 'version': '', 'cli': cli})
         self.assertEqual(reply['data']['omarchyVersion'], '')
