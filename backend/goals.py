@@ -33,7 +33,7 @@ def connection_line(component: dict, agents: list[dict]) -> str:
 
 
 def all_unsupported(component: dict, agents: list[dict]) -> bool:
-    """True when every selected agent has a target that cannot take this component (Muse Code)."""
+    """True when this component is unsupported by every selected agent."""
     targets = {target['agent']: target for target in component.get('targets', [])}
     return bool(agents) and all(targets.get(agent['id'], {}).get('unsupported') for agent in agents)
 

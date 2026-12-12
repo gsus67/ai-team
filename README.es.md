@@ -4,7 +4,7 @@
 
 Panel de Omarchy que hace trabajar como un equipo a los agentes de IA que elijas. Configura las herramientas que ya usas y no añade ningún agente, orquestador ni motor de memoria propio.
 
-- **Agentes:** Claude Code, Codex, Codex-2 y Pi, con sus propias CLI, sesiones y permisos.
+- **Agentes:** Claude Code, Codex, Codex-2, Pi, Muse Code y Antigravity, con sus propias CLI, sesiones y permisos.
 - **Equipo:** asigna modelo y esfuerzo a Planificar, Programar, Revisar y Tareas sencillas, con alternativas permitidas si un modelo no responde.
 - **Calidad:** Superpowers como método de trabajo.
 - **Memoria compartida:** ECC Memory Vault, local y de código abierto, con una memoria por proyecto.
@@ -30,6 +30,8 @@ Para quitarlo, usa `omarchy plugin remove gsus67.ai-team`. Antes, desactiva cada
 1. Pulsa el icono de la barra y elige tus agentes. Si hace falta, completa cada sesión en **Ajustes**.
 2. Activa los objetivos que quieras. En **Ajustes → Equipo** puedes ajustar los modelos.
 3. Abre tu agente desde el panel y habla con naturalidad: "vamos a trabajar en el proyecto X". Carga la memoria de ese proyecto, y varios proyectos en una misma sesión se mantienen separados.
+
+**Antigravity (`agy`)** admite Revisar, Tareas sencillas y Planificar en el modo plan nativo. El panel lee la cuota de la cuenta Google AI Pro con `agy usage`. Inicia sesión desde **Ajustes**.
 
 **Preparar un agente de un paso:** en **Ajustes**, abre el agente y pulsa **Preparar y usar como predeterminado**. En una instalación nueva activa todos los objetivos; si ya tienes preferencias, las conserva. Solo toca ese perfil y nunca cambia tu sesión, tu modelo ni los pagos. Codex-2 debe existir antes: no se crea otra cuenta.
 

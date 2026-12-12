@@ -26,6 +26,9 @@ class PluginError(Exception):
 
 
 def agent_home(agent):
+    if agent == "antigravity":
+        import native_antigravity
+        return native_antigravity.home()
     if agent == "muse":
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         if not base.is_absolute():
