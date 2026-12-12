@@ -11,6 +11,6 @@
   },
   "network": true,
   "defaultEnabled": false,
-  "defaultSection": "right",
+  "defaultSection": "center",
   "settings": {}
 }
