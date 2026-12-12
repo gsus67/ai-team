@@ -11,13 +11,14 @@ CLAUDE_MODELS = ('fable', 'opus', 'sonnet', 'haiku')
 # Aliases stay the stored/CLI value; versions only decorate the UI (ids: claude-<alias>-<major>-<minor>).
 CLAUDE_VERSIONS = {'fable': '5.1', 'opus': '5.5', 'sonnet': '5.5', 'haiku': '5.5'}
 CODEX_DEFAULTS = ('gpt-6.1-sol', 'gpt-6-luna', 'gpt-6-astra')
-AGENT_NAMES = {'claude': 'Claude', 'codex': 'Codex', 'pi': 'Pi', 'muse': 'Muse'}
+AGENT_NAMES = {'claude': 'Claude', 'codex': 'Codex', 'pi': 'Pi', 'muse': 'Muse', 'antigravity': 'Antigravity'}
 # `claude --help` advertises these values for --effort and no per-model matrix.
 CLAUDE_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 PI_EFFORTS = ('low', 'medium', 'high')
 # Listed by `muse exec --help`; `max` and `ultra` are left out because their cost is not documented.
 MUSE_EFFORTS = ('low', 'medium', 'high', 'xhigh')
 MUSE_ROLES = ('review', 'simple', 'code')  # roles with an executable Muse recipe; Planificar has none
+ANTIGRAVITY_ROLES = ('review', 'simple', 'plan', 'code')
 STRONG_ORDER = (('claude', 'opus'), ('codex', 'sol'), ('claude', 'sonnet'), ('codex', 'luna'))
 WRITING_ORDER = (*STRONG_ORDER, ('pi', ''))
 FALLBACK_ORDER = {'plan': WRITING_ORDER, 'code': WRITING_ORDER,
@@ -30,8 +31,16 @@ class TeamError(Exception):
     pass
 
 
+def allowed_roles(agent):
+    if agent == 'muse':
+        return MUSE_ROLES
+    if agent == 'antigravity':
+        return ANTIGRAVITY_ROLES
+    return ROLES
+
+
 def families(selected):
-    return [agent for agent in ('claude', 'codex', 'pi', 'muse')
+    return [agent for agent in AGENT_NAMES
             if agent in selected or (agent == 'codex' and 'codex-2' in selected)
             or (agent == 'claude' and 'claude-2' in selected)]
 
@@ -71,6 +80,8 @@ def options(selected, catalog, free_pi, paid_ok):
         elif agent == 'muse':
             # Its help lists no models: `default` omits --model; a catalog entry is optional.
             models = [(model, MUSE_EFFORTS) for model in dict.fromkeys(['default', *catalog.get('muse', [])])]
+        elif agent == 'antigravity':
+            models = [(row['id'], row['efforts']) for row in catalog.get('antigravity', [])]
         else:
             models = [(model, pi_efforts(catalog, model)) for model in dict.fromkeys([
                 *free_pi, *(row['id'] for row in catalog.get('pi', []))])]
@@ -80,6 +91,7 @@ def options(selected, catalog, free_pi, paid_ok):
             label = AGENT_NAMES[agent] + ' · ' + display
             if paid: label = tr('{modelo} · de pago', modelo=label)
             result.append(dict(agent=agent, model=model, display=display, efforts=list(efforts), label=label, paid=paid,
+                               roles=list(allowed_roles(agent)),
                                recommendedEfforts={key: recommended_effort(key, efforts) for key in ROLES}))
     return result
 
@@ -207,7 +219,7 @@ def effective(config, selected, catalog, free_pi):
     for key in ROLES:
         recommended = recommendations.get(key)
         stored = config.get('team', {}).get('roles', {}).get(key, {})
-        manual = bool(stored.get('manual')) and not (stored.get('agent') == 'muse' and key not in MUSE_ROLES)  # no Muse recipe: drop the stale choice
+        manual = bool(stored.get('manual')) and key in allowed_roles(stored.get('agent'))
         value = {field: stored.get(field, '') for field in ('agent', 'model', 'effort')} if manual else recommended
         if manual and value['agent'] == 'pi':
             # The catalog decides which free models have levels and can change after the role was saved.
@@ -248,8 +260,10 @@ def effective(config, selected, catalog, free_pi):
 def set_role(config, role, agent, model, effort, *, selected, catalog, free_pi, paid_ok):
     if role not in ROLES:
         raise TeamError(tr('El papel de equipo no es válido.'))
-    if agent == 'muse' and role not in MUSE_ROLES:
-        raise TeamError(tr('Muse no tiene receta para este papel.'))
+    if role not in allowed_roles(agent):
+        if agent == 'muse':
+            raise TeamError(tr('Muse no tiene receta para este papel.'))
+        raise TeamError(tr('Antigravity no tiene receta para este papel.'))
     if agent == 'pi' and model not in free_pi and not paid_ok:
         raise TeamError(tr('El modelo de pago requiere consentimiento explícito.'))
     choices = [row for row in options(selected, catalog, free_pi, paid_ok) if not row['paid'] or paid_ok]

@@ -16,6 +16,7 @@ ColumnLayout {
   property var account: ({})
   readonly property var fonts: Style.font
   readonly property var spend: root.account.spend || null
+  readonly property real limitLabelWidth: root.account.id === "antigravity" ? root.width * 0.65 : Style.space(96)
   spacing: Style.space(6)
 
   component Heading: Text {
@@ -65,6 +66,17 @@ ColumnLayout {
     elide: Text.ElideRight
   }
 
+  Text {
+    Layout.fillWidth: true
+    text: root.account.notice || ""
+    visible: text !== ""
+    textFormat: Text.PlainText
+    color: Commons.Color.muted
+    font.family: root.fonts.family
+    font.pixelSize: root.fonts.caption
+    wrapMode: Text.WordWrap
+  }
+
   Heading { text: root.tr("Límites") }
   Repeater {
     model: root.account.windows || []
@@ -76,17 +88,19 @@ ColumnLayout {
       UsageBar {
         Layout.fillWidth: true
         label: windowRow.modelData.label
-        labelWidth: Style.space(96)
+        labelWidth: root.limitLabelWidth
         percent: windowRow.modelData.percent
       }
       Text {
         visible: windowRow.modelData.reset !== ""
-        Layout.leftMargin: Style.space(96 + 4)
+        Layout.leftMargin: root.limitLabelWidth + Style.space(4)
+        Layout.fillWidth: true
         text: windowRow.modelData.reset
         textFormat: Text.PlainText
         color: Commons.Color.muted
         font.family: root.fonts.family
         font.pixelSize: root.fonts.caption
+        wrapMode: Text.WordWrap
       }
     }
   }
