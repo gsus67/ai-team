@@ -22,6 +22,7 @@ import time
 import native_plugins
 import shared_memory
 import native_launcher
+from host_shell import detect, plugin_update_command, prepare_environment, shell_version
 import context_policy
 import role_usage
 import usage_start
@@ -516,13 +517,13 @@ def update_runtimes(config, choice):
                 except (native_plugins.PluginError, OSError, ValueError, subprocess.SubprocessError) as error:
                     errors.append(f"{row['name']}: {error}")
         # Last: updating the plugin may rewrite this folder and reload the panel.
-        omarchy = shutil.which('omarchy')
-        if not omarchy:
-            errors.append(str(tr('Plugin: no se encontró Omarchy para comprobar la actualización.')))
+        command = plugin_update_command(detect(which=shutil.which))
+        if command is None:
+            errors.append(str(tr('Plugin: no hay Omarchy ni Swayshell para comprobar la actualización.')))
         else:
             before = plugin_version()
             try:
-                result = subprocess.run([omarchy, 'plugin', 'update', 'gsus67.ai-team'], cwd=Path.home(),  # noqa: S603 -- resolved by shutil.which
+                result = subprocess.run(command, cwd=Path.home(),  # noqa: S603 -- host CLI resolved by host_shell
                                         capture_output=True, text=True, timeout=BACKEND_OPERATION_TIMEOUT_SECONDS, check=False)
                 if result.returncode:
                     raise HarnessError(tr('el gestor terminó con salida {code}', code=result.returncode))
@@ -822,12 +823,8 @@ def _status(config=None, *, include_usage=True):
     models_missing = bool(config.get('team', {}).get('enabled') and not team_state(config)['roles'])
     for agent in agents:
         agent.update(goals.setup_state(agent, components, models_missing=models_missing and agent['id'] != 'antigravity'))
-    omarchy = shutil.which("omarchy")
-    try:
-        result = subprocess.run([omarchy, "version"], capture_output=True, text=True, timeout=3) if omarchy else None
-        version = result.stdout.strip() if result and result.returncode == 0 else ""
-    except (OSError, subprocess.TimeoutExpired):
-        version = ""
+    host = detect(which=shutil.which)
+    version = shell_version(host, run=subprocess.run)
     default = config.get("defaultAgent", "")
     chosen = next((a for a in agents if a["id"] == default), None)
     can_launch = bool(chosen and chosen["enabled"] and chosen["installation"] == "installed")
@@ -850,6 +847,7 @@ def _status(config=None, *, include_usage=True):
     local_verified = bool(local_component['enabled'] and local_component['selectedCount'] > 0
                           and local_component['connectedCount'] == local_component['selectedCount'])
     result = {"schemaVersion": 1, "phase": 7, "omarchyVersion": version,
+            "host": {"name": host.name, "version": version, "cli": host.cli or ""},
             "pluginVersion": manifest_version, "needsReconnect": config.get('pluginVersion') != manifest_version or team_agent_changed(config, agents),
             "agents": agents, "components": components,
             "needsReconcile": bool(goals.repair_plan(agents, components)[0]), "lastReconcile": config.get('lastReconcile', {}),
@@ -956,6 +954,7 @@ def uninstall_tool(config: dict, key: str) -> None:
 
 
 def main(argv=None):
+    prepare_environment(detect(), os.environ, Path.home())
     try:
         preference = load_config().get('language', 'system')
     except (HarnessError, native_plugins.PluginError, OSError, ValueError):

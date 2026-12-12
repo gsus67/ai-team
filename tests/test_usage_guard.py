@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,34 @@ import harness
 import native_plugins
 import native_team
 import team
+import usage_guard
+
+
+class MissingCollectorTests(unittest.TestCase):
+    def test_read_limits_without_collector_is_unknown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'swayshellctl').touch(mode=0o700)
+            (root / 'omarchy-agent-usage-claude').touch(mode=0o700)
+            environment = {'HOME': temporary, 'PATH': temporary, 'XDG_STATE_HOME': str(root / 'state')}
+            completed = subprocess.CompletedProcess([], 0, '{"limits":[{"label":"Session","percent":0.5}]}', '')
+            with patch.dict(os.environ, environment, clear=True), \
+                 patch.object(usage_guard.subprocess, 'run', return_value=completed) as run:
+                self.assertEqual(usage_guard.read_limits('claude', ''), [])
+                for event in ('UserPromptSubmit', 'PostToolUse'):
+                    output = io.StringIO()
+                    with patch.object(sys, 'argv', ['usage_guard.py', '--settings', str(root / 'settings.json')]), \
+                         patch.object(sys, 'stdin', io.StringIO(json.dumps({'hook_event_name': event}))), \
+                         contextlib.redirect_stdout(output):
+                        usage_guard.main()
+                    if event == 'UserPromptSubmit':
+                        result = json.loads(output.getvalue())['hookSpecificOutput']
+                        self.assertEqual(result['hookEventName'], event)
+                        self.assertIn('cuota desconocida', result['additionalContext'])
+                        self.assertIn('no delegar trabajo nuevo', result['additionalContext'])
+                    else:
+                        self.assertEqual(output.getvalue(), '')
+            run.assert_not_called()
 
 
 class GuardScriptTests(unittest.TestCase):
