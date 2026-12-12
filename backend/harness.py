@@ -38,6 +38,7 @@ import project_scope
 import local_catalog
 import native_pi
 import native_muse
+import native_antigravity
 import nous_quota
 import native_local_tools
 import goals
@@ -48,9 +49,10 @@ import ai_check
 
 VERSION_PROBE_TIMEOUT_SECONDS = 120
 BACKEND_OPERATION_TIMEOUT_SECONDS = 180
-AGENTS = {"claude": "Claude Code", "claude-2": "Claude Code-2", "codex": "Codex", "codex-2": "Codex-2", "pi": "Pi", "muse": "Muse Code"}
+AGENTS = {"claude": "Claude Code", "claude-2": "Claude Code-2", "codex": "Codex", "codex-2": "Codex-2",
+          "pi": "Pi", "muse": "Muse Code", "antigravity": "Antigravity"}
 HIDDEN_FROM_SELECTOR = frozenset(("claude-2", "codex-2"))
-CLI_NAME = {"codex-2": "codex", "claude-2": "claude"}
+CLI_NAME = {"codex-2": "codex", "claude-2": "claude", "antigravity": "agy"}
 PROFILE_DIRS = {"codex-2": ".codex-2", "claude-2": ".claude-2"}
 MANAGED = {"superpowers": ("Superpowers", native_plugins),
            "memory": (tr('Memoria compartida · ECC'), shared_memory),
@@ -175,7 +177,8 @@ def load_config():
                 raise HarnessError(tr('Preferencias de equipo inválidas; se conservan.'))
             for role, row in plugins.get('roles', {}).items():
                 if (role not in team.ROLES or not isinstance(row, dict) or row.get('manual') is not True
-                        or row.get('agent') not in ('claude', 'codex', 'pi', 'muse')
+                        or row.get('agent') not in tuple(team.AGENT_NAMES)
+                        or (row['agent'] == 'antigravity' and role not in team.allowed_roles(row['agent']))
                         or any(not isinstance(row.get(field), str) for field in ('model', 'effort'))):
                     raise HarnessError(tr('Papeles de equipo inválidos; se conservan.'))
             plugins = {key: row for key, row in plugins.items() if key not in ('enabled', 'roles', 'notices')}
@@ -212,7 +215,7 @@ def is_launcher(path):
     return native_tools.is_launcher(path)
 
 
-MISE_TOOL = {"muse": "http:muse"}
+MISE_TOOL = {"muse": "http:muse", "agy": "antigravity-cli"}
 
 
 def detect_tool(name, inventory):
@@ -222,6 +225,7 @@ def detect_tool(name, inventory):
 def team_context(config):
     selected = {key for key in AGENTS if config.get('agents', {}).get(key)}
     catalog = {'muse': native_muse.muse_models(), 'codex': config.get('teamModels', {}).get('codex', []),
+               'antigravity': native_antigravity.list_models(config),
                'pi': config.get('agentCatalogs', {}).get('pi', {}).get('models', []),
                'nousEffort': ['nous/'+model for model in config.get('piNousCatalog', {}).get('effortModels', [])]}
     free_pi = ['nous/'+row['id'] for row in config.get('piNousCatalog', {}).get('models', [])
@@ -263,10 +267,10 @@ def agent_profile(agent):
         os.environ["CLAUDE_CONFIG_DIR"] = str(Path.home() / ".claude-2")
     elif agent == "claude":
         os.environ.pop("CLAUDE_CONFIG_DIR", None)  # the main account never inherits claude-2's directory
-    elif agent not in ("pi", "muse"):
+    elif agent in ("codex", "codex-2"):
         os.environ["CODEX_HOME"] = str(Path.home() / (".codex-2" if agent == "codex-2" else ".codex"))
     try:
-        yield "claude" if agent == "claude-2" else agent if agent in ("claude", "pi", "muse") else "codex"
+        yield {"claude-2": "claude", "codex-2": "codex"}.get(agent, agent)
     finally:
         for name, value in previous.items():
             if value is None:
@@ -302,6 +306,8 @@ def manage_agent_runtime(agent, action):
 
 
 def apply_component(config, component, agent, action, tool):
+    if agent == 'antigravity':
+        return native_antigravity.apply_component(component, tool['binary'], action, config.get(component, {}).get(agent))
     with agent_profile(agent) as cli:
         options = component_options(component, config)
         if cli == 'muse':
@@ -331,7 +337,7 @@ def plugin_manages(config, key, agent, selected):
 
 
 def manage_component(config, key, action, *, only=None, previous_selected=frozenset()):
-    current = status(config)
+    current = status(config, include_usage=False)
     component = next(c for c in current["components"] if c["id"] == key)
     wanted = action == "enable" if action in ("enable", "disable") else component["enabled"]
     if action in ("enable", "disable", "sync"):
@@ -363,7 +369,7 @@ def manage_component(config, key, action, *, only=None, previous_selected=frozen
         if operation:
             try:
                 if target.get('unsupported'):
-                    continue  # Muse: nothing to connect and nothing recorded
+                    continue  # Unsupported targets have no managed configuration.
                 if target.get("blocked") and operation != "verify":
                     raise HarnessError(target["detail"])
                 tool = agent_tool(agent, inventory)
@@ -381,14 +387,18 @@ def manage_component(config, key, action, *, only=None, previous_selected=frozen
         raise HarnessError("; ".join(errors))
 
 
-def refresh_connections(config, keys=MANAGED):
+def refresh_connections(config, keys=MANAGED, *, antigravity_catalog=True):
     errors = []
     if 'team' in keys and config.get('team', {}).get('enabled'):
-        if team.families(team_context(config)[0]).count('codex'):
+        selected = config.get('agents', {})
+        if selected.get('codex') or selected.get('codex-2'):
             warning = refresh_team_models(config)
             if warning: errors.append(warning)
+        if antigravity_catalog and selected.get('antigravity'):
+            warning = refresh_antigravity_models(config)
+            if warning: errors.append(warning)
         save_config(config)
-    current = status(config); inventory, _ = mise_inventory()
+    current = status(config, include_usage=False); inventory, _ = mise_inventory()
     for component in current['components']:
         key = component['id']
         if key not in keys or not component.get('enabled'):
@@ -421,12 +431,29 @@ def refresh_team_models(config):
                 or any(not isinstance(effort, dict) or not isinstance(effort.get('reasoningEffort'), str)
                        for effort in row.get('supportedReasoningEfforts', [])) for row in rows)):
             raise HarnessError(tr('El catálogo de modelos no es compatible.'))
-        config['teamModels'] = {'codex': rows, 'checkedAt': datetime.now(timezone.utc).isoformat()}
+        config.setdefault('teamModels', {}).update(codex=rows, checkedAt=datetime.now(timezone.utc).isoformat())
         return ''
     except (HarnessError, native_plugins.PluginError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         warning = tr('Aviso: se conserva el catálogo anterior. {error}', error=str(error))
         notices = config.setdefault('team', {}).setdefault('notices', [])
         if warning not in notices: notices.append(warning)
+        return warning
+
+
+def refresh_antigravity_models(config):
+    try:
+        inventory, _ = mise_inventory()
+        tool = agent_tool('antigravity', inventory)
+        if tool['installation'] != 'installed':
+            raise native_antigravity.AntigravityError(tr('La CLI Antigravity no está disponible.'))
+        rows = native_antigravity.fetch_models(tool['binary'])
+        config.setdefault('teamModels', {})['antigravity'] = rows
+        return ''
+    except native_antigravity.AntigravityError as error:
+        warning = tr('Aviso: se conserva el catálogo anterior. {error}', error=str(error))
+        notices = config.setdefault('team', {}).setdefault('notices', [])
+        if warning not in notices:
+            notices.append(warning)
         return warning
 
 
@@ -450,7 +477,7 @@ def update_runtimes(config, choice):
         except (native_plugins.PluginError, OSError, ValueError, subprocess.SubprocessError) as error:
             errors.append(f"memory: {error}")
     if choice == "core":
-        current = status(config); inventory, _ = mise_inventory()
+        current = status(config, include_usage=False); inventory, _ = mise_inventory()
         component = next(c for c in current["components"] if c["id"] == "superpowers")
         for target in component["targets"]:
             agent = target["agent"]
@@ -467,7 +494,7 @@ def update_runtimes(config, choice):
         updated_clis = set()
         for agent in current.get('agents', []):
             name = CLI_NAME.get(agent['id'], agent['id'])
-            if (agent.get('enabled') and agent.get('installation') == 'installed' and agent.get('manager') == 'mise'
+            if (name != 'agy' and agent.get('enabled') and agent.get('installation') == 'installed' and agent.get('manager') == 'mise'
                     and name not in updated_clis):
                 updated_clis.add(name)
                 try:
@@ -475,7 +502,7 @@ def update_runtimes(config, choice):
                 except (native_plugins.PluginError, OSError, ValueError, subprocess.SubprocessError) as error:
                     errors.append(f"{agent['name']}: {error}")
         if updated_clis:
-            errors.extend(refresh_connections(config))
+            errors.extend(refresh_connections(config, antigravity_catalog=False))
         if config.get('local-toolsEnabled'):
             for row in local_catalog.snapshot(config):
                 if row['mode'] == 'off' or not row['updateSupported']:
@@ -526,10 +553,13 @@ def component_status(key, config, agents):
     for agent in agents:
         receipt = config.get(key, {}).get(agent["id"], {})
         try:
-            with agent_profile(agent["id"]) as cli:
-                options = component_options(key, config)
-                plugin = (native_muse.inspect_component(key, receipt) if cli=='muse' else native_pi.inspect_component(key, receipt)
-                          if cli=='pi' and key in ('memory','superpowers') else adapter.inspect(cli, receipt, **options))
+            if agent['id'] == 'antigravity':
+                plugin = native_antigravity.inspect_component(key, receipt)
+            else:
+                with agent_profile(agent["id"]) as cli:
+                    options = component_options(key, config)
+                    plugin = (native_muse.inspect_component(key, receipt) if cli=='muse' else native_pi.inspect_component(key, receipt)
+                              if cli=='pi' and key in ('memory','superpowers') else adapter.inspect(cli, receipt, **options))
             if plugin["verified"] and (receipt.get("agentBinary") != agent["binary"] or receipt.get("agentVersion") != agent["version"]):
                 # Native inspection already matched the content (digest); only the CLI identity moved.
                 plugin["verified"] = False
@@ -608,6 +638,8 @@ def select_agents(config: dict, wanted: set[str], *, reconcile: bool = False) ->
         if applied and is_new_config(config):
             initialize_goals(config)
         config["agents"] = {agent: agent in applied for agent in AGENTS}
+        if 'antigravity' in applied - previous and config.get('team', {}).get('enabled'):
+            refresh_antigravity_models(config)
         save_config(config)
     for key in MANAGED:
         try:
@@ -641,8 +673,8 @@ def prepare_agent(config, agent, *, make_default=False):
     tool = agent_tool(agent, inventory)
     if tool['installation'] == 'missing-profile':
         raise HarnessError(tr('Perfil {agent} no disponible.', agent=agent))
-    # Muse Code has no managed installer (agent_runtime.operate refuses it): it is used as found, never installed here.
-    if tool['installation'] != 'installed' and agent != 'muse':
+    # These CLIs have no installer managed by AI Team.
+    if tool['installation'] != 'installed' and agent not in ('muse', 'antigravity'):
         manage_agent_runtime(agent, 'install')
     before = json.dumps(config, sort_keys=True)
     if is_new_config(config):
@@ -653,9 +685,12 @@ def prepare_agent(config, agent, *, make_default=False):
     if json.dumps(config, sort_keys=True) != before:
         save_config(config)
     errors = []
-    if config.get('team', {}).get('enabled') and agent in ('codex', 'codex-2'):
+    if config.get('team', {}).get('enabled') and agent in ('codex', 'codex-2', 'antigravity'):
         before = json.dumps(config, sort_keys=True)
-        refresh_team_models(config)
+        if agent == 'antigravity':
+            refresh_antigravity_models(config)
+        else:
+            refresh_team_models(config)
         if json.dumps(config, sort_keys=True) != before:
             save_config(config)
     for key in MANAGED:
@@ -675,7 +710,7 @@ def prepare_agent(config, agent, *, make_default=False):
 
 def reconcile_selected(config):
     """Repair drift in marked profiles only; never installs, refreshes catalogs or touches backups."""
-    current = status(config)
+    current = status(config, include_usage=False)
     repair, pending = goals.repair_plan(current['agents'], current['components'])
     report = {'repaired': [], 'pending': pending, 'errors': []}
     if not repair:
@@ -749,11 +784,11 @@ def restore_map(pairs):
     return keys,folders
 
 
-def status(config=None):
+def status(config=None, *, include_usage=True):
     config = config if config is not None else load_config()
     language = i18n.resolve(config.get('language', 'system'))
     with i18n.using(language):
-        result = i18n.localize_saved_fields(i18n.localize(_status(config), language), language)
+        result = i18n.localize_saved_fields(i18n.localize(_status(config, include_usage=include_usage), language), language)
     result.update(language=language, languagePreference=config.get('language', 'system'),
                   translations=i18n.table(language))
     return result
@@ -771,7 +806,7 @@ def panel_snapshot(config=None):
     return snapshot
 
 
-def _status(config=None):
+def _status(config=None, *, include_usage=True):
     config = config if config is not None else load_config()
     manifest_version = plugin_version()
     inventory, warning = mise_inventory()
@@ -779,13 +814,14 @@ def _status(config=None):
     for key, name in AGENTS.items():
         tool = agent_tool(key, inventory)
         agents.append({"id": key, "name": name, **tool,
-                       "manager": "mise" if agent_runtime.managed(CLI_NAME.get(key, key), tool, inventory) else "external" if tool['installation'] == 'installed' else "mise",
+                       "manager": "external" if key == 'antigravity' else
+                       "mise" if agent_runtime.managed(CLI_NAME.get(key, key), tool, inventory) else "external" if tool['installation'] == 'installed' else "mise",
                        "cliInstalled": detect_tool(CLI_NAME.get(key, key), inventory)['installation'] == 'installed',
                        "enabled": config.get("agents", {}).get(key, False), "integration": "pending"})
     components = [component_status(key, config, agents) for key in MANAGED]
     models_missing = bool(config.get('team', {}).get('enabled') and not team_state(config)['roles'])
     for agent in agents:
-        agent.update(goals.setup_state(agent, components, models_missing=models_missing))
+        agent.update(goals.setup_state(agent, components, models_missing=models_missing and agent['id'] != 'antigravity'))
     omarchy = shutil.which("omarchy")
     try:
         result = subprocess.run([omarchy, "version"], capture_output=True, text=True, timeout=3) if omarchy else None
@@ -834,7 +870,7 @@ def _status(config=None):
     team_component = next(row for row in components if row['id'] == 'team')
     result['team'] = {**team_state(config), **team_component}
     result['context'] = context_policy.snapshot(config)
-    result['usage'] = usage_summary.rows(agents)
+    result['usage'] = usage_summary.rows(agents) if include_usage else []
     result['roleUsage'] = role_usage.summary(agents, window_days=usage_window(config))
     result['prices'] = {'rows': price_table.rows(), 'missing': price_table.missing(), 'autofill': config.get('priceAutofill', {})}
     result['goals'] = goals.rows(result, config)
@@ -949,7 +985,7 @@ def _main(argv=None):
     catalog = commands.add_parser('agent-models', help=tr('Consultar el catálogo nativo de Pi sin iniciar inferencia'))
     catalog.add_argument('agent', choices=('pi',))
     auth = commands.add_parser('authenticate-profile', help=tr('Abrir autenticación nativa sin seleccionar otra cuenta ni activar componentes'))
-    auth.add_argument('agent', choices=('claude','claude-2','codex','codex-2','muse'))
+    auth.add_argument('agent', choices=('claude', 'claude-2', 'codex', 'codex-2', 'muse', 'antigravity'))
     setting = commands.add_parser("set-agent", help=tr('Seleccionar los agentes que usarán los componentes del plugin'))
     setting.add_argument("agent", choices=AGENTS)
     setting.add_argument("enabled", choices=("true", "false"))
@@ -1027,12 +1063,13 @@ def _main(argv=None):
     usage_window_command.add_argument('days', type=int, choices=usage_start.WINDOW_DAYS)
     team_set = commands.add_parser('team-set', help=tr('Elegir el modelo de un papel'))
     team_set.add_argument('role', choices=team.ROLES)
-    team_set.add_argument('agent', choices=('claude', 'codex', 'pi', 'muse'))
+    team_set.add_argument('agent', choices=tuple(team.AGENT_NAMES))
     team_set.add_argument('model')
     team_set.add_argument('--effort', default='')
     team_pair = commands.add_parser('team-set-pair', help=tr('Cambiar Planificar y Revisar a la vez'))
     for name in ('plan', 'review'):
-        team_pair.add_argument(f'{name}_agent', choices=('claude', 'codex', 'pi'))
+        team_pair.add_argument(f'{name}_agent', choices=[agent for agent in team.AGENT_NAMES
+                                                        if name in team.allowed_roles(agent)])
         team_pair.add_argument(f'{name}_model')
         team_pair.add_argument(f'--{name}-effort', default='')
     team_all = commands.add_parser('team-all', help=tr('Conectar el equipo a los perfiles seleccionados'))
@@ -1115,14 +1152,14 @@ def _main(argv=None):
                 raise HarnessError(str(error)) from None
             message = tr('Precio guardado.')
         elif args.command == 'price-autofill':
-            outcome = price_autofill.run(config, status(config))
+            outcome = price_autofill.run(config, status(config, include_usage=False))
             config['priceAutofill'] = outcome
             save_config(config)
             if outcome['error']:
                 raise HarnessError(outcome['error'])
             message = tr('Precios rellenados: {cantidad}.', cantidad=len(outcome['filled']))
         elif args.command == 'ai-check':
-            config['aiCheck'] = ai_check.run(config, status(config))
+            config['aiCheck'] = ai_check.run(config, status(config, include_usage=False))
             save_config(config)
             message = tr('Comprobación con IA terminada. Consulta los resultados por agente.')
         elif args.command == 'after-update':
@@ -1134,7 +1171,7 @@ def _main(argv=None):
                 else:
                     config = load_config()
                     version = plugin_version()
-                    if config.get('pluginVersion') != version or team_agent_changed(config, status(config)['agents']):
+                    if config.get('pluginVersion') != version or team_agent_changed(config, status(config, include_usage=False)['agents']):
                         errors = []
                         try:
                             errors = refresh_connections(config)
@@ -1290,10 +1327,16 @@ def _main(argv=None):
                 team.reset(config)
                 message = tr('Papeles recomendados restablecidos.')
             else:
-                warning = refresh_team_models(config)
-                message = warning or tr('Catálogo de modelos actualizado.')
-                if warning:
-                    operation = {'warnings': [message]}
+                selected = config.get('agents', {})
+                warnings = []
+                if selected.get('codex') or selected.get('codex-2') or not selected.get('antigravity'):
+                    warnings.append(refresh_team_models(config))
+                if selected.get('antigravity'):
+                    warnings.append(refresh_antigravity_models(config))
+                warnings = [warning for warning in warnings if warning]
+                message = ' '.join(warnings) or tr('Catálogo de modelos actualizado.')
+                if warnings:
+                    operation = {'warnings': warnings}
             save_config(config)
             if config.get('team', {}).get('enabled'):
                 manage_component(config, 'team', 'sync')

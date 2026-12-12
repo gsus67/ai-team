@@ -9,12 +9,14 @@ import qs.Commons as Commons
 ColumnLayout {
   id: root
   readonly property real labelColumn: Style.space(74)
-  readonly property var providers: ({claude: "Claude", codex: "Codex", pi: "Pi", muse: "Muse"})
+  readonly property var providers: ({claude: "Claude", codex: "Codex", pi: "Pi", muse: "Muse", antigravity: root.tr("Antigravity")})
   function providerRank(agent) { const i = Object.keys(root.providers).indexOf(agent); return i === -1 ? 99 : i }
   function providerName(agent) { return root.providers[agent] || agent }
   readonly property real effortColumn: Style.space(98)
   property var translations: ({})
+  // qmllint disable missing-property
   function tr(source, values) { return I18n.tr(root.translations, source, values) }
+  // qmllint enable missing-property
   property var info: ({})
   property var agents: []
   property string defaultAgent: ""
@@ -89,8 +91,7 @@ ColumnLayout {
       required property var modelData
       readonly property var current: (root.info.roles || {})[role.modelData.id] || ({})
       readonly property var recommended: role.current.recommended || ({})
-      // Muse has no recipe for Planificar: it is never offered there.
-      readonly property var roleOptions: (root.info.options || []).filter(option => option.agent !== "muse" || role.modelData.id !== "plan")
+      readonly property var roleOptions: (root.info.options || []).filter(option => option.roles.indexOf(role.modelData.id) !== -1)
       readonly property var choice: role.roleOptions.find(option => option.agent === role.current.agent && option.model === role.current.model) || ({})
       // Two short lists instead of one long one: the provider first, then only its models in alphabetical order.
       readonly property var providerOptions: Array.from(new Set(role.roleOptions.map(option => option.agent)))

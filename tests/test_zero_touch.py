@@ -17,7 +17,7 @@ import shared_memory
 
 
 class ZeroTouchCase(unittest.TestCase):
-    AGENT_BINARIES = ("claude", "codex", "pi", "muse")
+    AGENT_BINARIES = ("claude", "codex", "pi", "muse", "agy")
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -27,6 +27,7 @@ class ZeroTouchCase(unittest.TestCase):
         for name in self.AGENT_BINARIES:
             binary = self.bin / name
             binary.write_text("#!/bin/sh\nexit 0\n"); binary.chmod(0o755)
+        (self.bin / "agy").write_text("#!/bin/sh\n[ \"$1\" = models ] || exit 1\nprintf 'gemini-4-neon-high\\tGemini 4 Neon\\n'\n")
         environment = patch.dict(os.environ, {"LC_ALL": "es", "HOME": str(self.root), "PATH": str(self.bin),
                                               "XDG_CONFIG_HOME": str(self.root / "config"),
                                               "XDG_DATA_HOME": str(self.root / "data")}, clear=True)
@@ -140,6 +141,10 @@ class PrepareAgentTests(ZeroTouchCase):
                 if agent == "muse":
                     # Muse Code has no managed installer or components (native_muse): selecting it is only a preference.
                     self.assertEqual(self.native.actions, [])
+                    continue
+                if agent == "antigravity":
+                    self.assertEqual(self.native.actions, [])
+                    self.assertEqual(saved["teamModels"]["antigravity"], [{"id": "gemini-4-neon", "efforts": ["high"]}])
                     continue
                 row = self.agent(harness.status(saved), agent)
                 # Every component connected; Pi alone still waits for the user to turn on Nous.

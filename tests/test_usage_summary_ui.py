@@ -28,6 +28,14 @@ class UsageSummaryUiTests(unittest.TestCase):
         self.assertIn('visible: root.page === "usage"', mount.group(0))
         self.assertIn('root.usageAccount', mount.group(0))
 
+    def test_usage_notice_is_visible_below_the_account_tier_when_present(self):
+        source = (ROOT / 'UsagePage.qml').read_text()
+        header = source[source.index('root.account.tier'):source.index('Heading { text: root.tr("Límites") }')]
+        self.assertIn('text: root.account.notice || ""', header)
+        self.assertIn('visible: text !== ""', header)
+        self.assertIn('Commons.Color.muted', header)
+        self.assertIn('root.fonts.caption', header)
+
     def test_bars_and_detail_follow_the_theme_and_flag_high_usage(self):
         for name in ('UsageBar.qml', 'UsageRow.qml', 'UsagePage.qml'):
             source = (ROOT / name).read_text()
@@ -38,8 +46,9 @@ class UsageSummaryUiTests(unittest.TestCase):
     def test_the_detail_page_gives_window_labels_room_instead_of_clipping_them(self):
         self.assertIn('property real labelWidth', (ROOT / 'UsageBar.qml').read_text())
         page = (ROOT / 'UsagePage.qml').read_text()
-        self.assertIn('labelWidth: Style.space(96)', page)
-        self.assertIn('Layout.leftMargin: Style.space(96 + 4)', page)
+        self.assertRegex(page, r'limitLabelWidth: root\.account\.id === "antigravity" \? root\.width \* [0-9.]+ : Style\.space\(96\)')
+        self.assertIn('labelWidth: root.limitLabelWidth', page)
+        self.assertIn('Layout.leftMargin: root.limitLabelWidth + Style.space(4)', page)
 
     def test_bars_use_the_same_theme_colors_and_motion_as_the_official_meter(self):
         source = (ROOT / 'UsageBar.qml').read_text()

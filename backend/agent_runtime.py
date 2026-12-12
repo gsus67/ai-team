@@ -42,6 +42,8 @@ def check_version(name, tool):
     pattern = r'^codex-cli\s+(\d+\.\d+\.\d+)\b' if name == 'codex' else r'^(\d+\.\d+\.\d+)\s+\(Claude Code\)'
     if name == 'pi':pattern=r'^(\d+\.\d+\.\d+)\s*$'
     if name == 'muse':pattern=r'^Muse Code (\d+\.\d+\.\d+)'
+    if name == 'agy':
+        pattern = r'^(?:(?:agy|Antigravity(?: CLI)?)\s+)?v?(\d+\.\d+\.\d+)[ \t]*\r?$'
     match = re.search(pattern, result.stdout, re.MULTILINE)
     if result.returncode or not match or (tool.get('version') and match[1] != tool['version']):
         raise AgentError(tr('La CLI no confirmó la versión que declara su gestor; no se marcará comprobada.'))
@@ -49,6 +51,8 @@ def check_version(name, tool):
 
 
 def operate(name, action, inventory, detect, refresh):
+    if name == 'agy':
+        raise AgentError(tr('Antigravity no se instala ni actualiza desde AI Team; usa mise o su método oficial.'))
     if name == 'muse':
         # Its help documents no mise package or update channel; installing is left to its own method.
         raise AgentError(tr('Muse Code no se instala ni actualiza desde AI Team; usa su método oficial.'))
