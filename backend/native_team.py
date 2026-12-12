@@ -240,7 +240,8 @@ def antigravity_commands(key, row, *, settings_file=None):
         model = native_antigravity.model_id(row['model'], row['effort'])
     except native_antigravity.AntigravityError:
         return ['# Antigravity: encargo pendiente; revisa el modelo y su esfuerzo.']
-    argv = ['agy', '-p', '<encargo>', '--output-format', 'json', '--model', model, '--mode', 'plan']
+    mode = 'accept-edits' if key == 'code' else 'plan'
+    argv = ['agy', '-p', '<encargo>', '--output-format', 'json', '--model', model, '--mode', mode]
     return [_worker_recipe('antigravity', key, argv, settings_file)]
 
 
@@ -325,8 +326,9 @@ def text(paths, settings_file, team=None):
          +pi_delegation+'Si no puedes garantizar una tarea de lectura, informa del límite.'),
         *(['Muse Code: su ayuda no documenta un sandbox ni el formato de salida de exec; úsalo para Revisar o Tareas sencillas '
            '(solo lectura) y para Programar dentro de su --workspace con el sandbox por defecto; no para Planificar.'] if 'muse' in selected else []),
-        *(['Antigravity: Revisar, Tareas sencillas y Planificar en `--mode plan` (solo lectura según el modo nativo, sin sandbox del sistema); '
-           'no Programar. Si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.'] if 'antigravity' in selected else []),
+        *(['Antigravity: Revisar, Tareas sencillas y Planificar en `--mode plan` (agy guarda artefactos en su carpeta interna). '
+           'Programar en `--mode accept-edits` sin sandbox del sistema. '
+           'Si el encargo falla, informa y detente sin relanzar ni cambiar de modelo.'] if 'antigravity' in selected else []),
         '', 'Sustituye <dir> y <encargo> por valores concretos citados como argumentos de shell. '
         'Los comandos siguientes son recetas para la sesión; el plugin nunca los ejecuta.', ''])
     for key in roles.ROLES:

@@ -15,7 +15,7 @@ class RolesUiTests(unittest.TestCase):
         selected, catalog, free_pi = harness.team_context(config)
         options = team.options(selected, catalog, free_pi, False)
         self.assertEqual({row['agent'] for row in options if 'plan' in row['roles']}, {'claude', 'antigravity'})
-        self.assertEqual({row['agent'] for row in options if 'code' in row['roles']}, {'claude', 'muse'})
+        self.assertEqual({row['agent'] for row in options if 'code' in row['roles']}, {'claude', 'muse', 'antigravity'})
         source = (ROOT / 'TeamPage.qml').read_text()
         self.assertIn('filter(option => option.roles.indexOf(role.modelData.id) !== -1)', source)
 

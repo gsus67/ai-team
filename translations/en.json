@@ -751,7 +751,7 @@
   "La CLI Antigravity no está disponible.": "The Antigravity CLI is unavailable.",
   "Antigravity no tiene receta para este papel.": "Antigravity has no recipe for this role.",
   "Antigravity": "Antigravity",
-  "La receta de Antigravity requiere un encargo con -p, un modelo explícito, salida JSON y modo plan.": "The Antigravity recipe requires a task with -p, an explicit model, JSON output and plan mode.",
+  "La receta de Antigravity requiere un encargo con -p, un modelo explícito, salida JSON y --mode {mode}.": "The Antigravity recipe requires a task with -p, an explicit model, JSON output and --mode {mode}.",
   "Antigravity no confirmó el éxito de la ejecución.": "Antigravity did not confirm a successful run.",
   "Antigravity omitido: comprobarlo consumiría cuota de la cuenta.": "Antigravity skipped: checking it would use account quota.",
   "No se pudo leer el consumo de Antigravity; si la sesión caducó, inicia sesión desde el panel.": "Could not read Antigravity usage. If your session expired, sign in from the panel.",

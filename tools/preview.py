@@ -242,14 +242,21 @@ SMOKE = r'''
         var languageSelector = find(harness, "language-selector", [])
         var languageLabel = find(harness, "language-label", [])
         if (!languageSelector || !languageLabel || !languageLabel.visible) { fail("Language settings missing"); return }
+        // Quickshell can report idle before notifying that the language command started.
+        var expectedLanguage = languageStep === 1 ? "en" : "es"
+        if (languageStep > 0 && harness.snapshot.language !== expectedLanguage) {
+          if (++persistWaits > 12) fail("Language change did not complete: " + expectedLanguage)
+          return
+        }
+        persistWaits = 0
         if (languageStep === 0) {
           if (harness.snapshot.language !== "es" || languageLabel.text !== "Idioma") { fail("Spanish label missing"); return }
           languageSelector.changed("en")
         } else if (languageStep === 1) {
-          if (harness.snapshot.language !== "en" || languageLabel.text !== "Language") { fail("English label did not update immediately"); return }
+          if (languageLabel.text !== "Language") { fail("English label did not update immediately"); return }
           languageSelector.changed("es")
         } else {
-          if (harness.snapshot.language !== "es" || languageLabel.text !== "Idioma") { fail("Spanish label did not return immediately"); return }
+          if (languageLabel.text !== "Idioma") { fail("Spanish label did not return immediately"); return }
           harness.page = ""
         }
         languageStep++; return

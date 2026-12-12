@@ -356,11 +356,12 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
         prompt_index = _agy_prompt_index(command)
         switches = command[1::2]
         options = dict(zip(switches, command[2::2]))
+        mode = 'accept-edits' if role == 'code' else 'plan'
         # This fixed recipe applies even when fresh-worker or context policy is off.
         if (prompt_index is None or prompt_index % 2 != 0 or len(command) != 9
                 or set(switches) != {command[prompt_index-1], '--output-format', '--model', '--mode'}
-                or options.get('--output-format') != 'json' or options.get('--mode') != 'plan'):
-            raise ValueError(tr('La receta de Antigravity requiere un encargo con -p, un modelo explícito, salida JSON y modo plan.'))
+                or options.get('--output-format') != 'json' or options.get('--mode') != mode):
+            raise ValueError(tr('La receta de Antigravity requiere un encargo con -p, un modelo explícito, salida JSON y --mode {mode}.', mode=mode))
         family, _, effort = options['--model'].rpartition('-')
         try:
             native_antigravity.model_id(family, effort)
