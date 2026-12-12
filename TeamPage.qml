@@ -20,10 +20,16 @@ ColumnLayout {
   property var info: ({})
   property var agents: []
   property string defaultAgent: ""
+  property string defaultAgentName: ""
   property bool busy: false
   // The Chief row picks the CLI that "Abrir predeterminado" and the right click open.
-  readonly property var chiefOptions: [{value: "none", label: root.tr("Ninguno")}].concat(
-    root.agents.filter(agent => agent.enabled).map(agent => ({value: agent.id, label: agent.name})))
+  readonly property var chiefOptions: {
+    const options = [{value: "none", label: root.tr("Ninguno")}].concat(
+      root.agents.filter(agent => agent.enabled).map(agent => ({value: agent.id, label: agent.name})))
+    if (root.defaultAgentName && !root.agents.some(agent => agent.id === root.defaultAgent))
+      options.push({value: root.defaultAgent, label: root.defaultAgentName})
+    return options
+  }
   readonly property var fonts: Style.font
   readonly property var metrics: Style.spacing
   signal commandRequested(var arguments)

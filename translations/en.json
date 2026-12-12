@@ -6,6 +6,7 @@
   "\nProyectos originales del archivo.": "\nOriginal projects from the archive.",
   " Abre sesiones nuevas para cargar las mejoras. Las sesiones abiertas se conservan.": " Open new sessions to load the improvements. Existing sessions are preserved.",
   " Abre sesiones nuevas; las abiertas y su ejecutable anterior se conservan.": " Open new sessions; existing sessions and their previous executable are preserved.",
+  "1 agente": "1 agent",
   "1 h": "1 h",
   "1 proyecto · copia fallida": "1 project · backup failed",
   "1 proyecto · copia {fecha}": "1 project · backup {fecha}",
