@@ -1,5 +1,6 @@
 import QtQuick
 import qs.core
+import "../Commons"
 
 Rectangle {
   id: root
@@ -10,7 +11,7 @@ Rectangle {
   signal accepted()
 
   implicitWidth: Theme.fieldWidth
-  implicitHeight: Theme.rowHeight
+  implicitHeight: Style.spacing.controlHeight
   radius: Theme.radius
   color: Theme.surface
   opacity: enabled ? 1 : Theme.disabledControlOpacity
@@ -20,8 +21,8 @@ Rectangle {
   TextInput {
     id: input
     anchors.fill: parent
-    anchors.leftMargin: Theme.spacing
-    anchors.rightMargin: Theme.spacing
+    anchors.leftMargin: Style.spacing.controlPaddingX
+    anchors.rightMargin: Style.spacing.controlPaddingX
     verticalAlignment: TextInput.AlignVCenter
     clip: true
     enabled: root.enabled

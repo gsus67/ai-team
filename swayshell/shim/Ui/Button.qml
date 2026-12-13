@@ -18,9 +18,9 @@ Rectangle {
   signal clicked()
 
   implicitWidth: text !== ""
-    ? Math.max(Theme.rowHeight, caption.implicitWidth + 2 * Style.spacing.controlPaddingX)
-    : Theme.rowHeight
-  implicitHeight: Theme.rowHeight
+    ? Math.max(Style.spacing.controlHeight, caption.implicitWidth + 2 * Style.spacing.controlPaddingX)
+    : Style.spacing.controlHeight
+  implicitHeight: Style.spacing.controlHeight
   radius: Theme.radius
   opacity: enabled ? 1 : Theme.disabledControlOpacity
   color: selected

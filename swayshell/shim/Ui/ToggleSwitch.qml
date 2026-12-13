@@ -1,5 +1,6 @@
 import QtQuick
 import qs.core
+import "../Commons"
 
 Rectangle {
   id: root
@@ -7,12 +8,13 @@ Rectangle {
   property bool checked: false
   property bool busy: false
   property bool hasCursor: false
+  readonly property bool rounded: Style.cornerRadius > 0
 
   signal toggled()
 
-  implicitHeight: Theme.labelFontSize + Math.round(Theme.spacing * 0.75)
+  implicitHeight: Theme.labelFontSize + Style.spacing.md
   implicitWidth: implicitHeight * 2
-  radius: height / 2
+  radius: rounded ? height / 2 : 0
   opacity: enabled && !busy ? 1 : Theme.disabledControlOpacity
   color: checked ? Theme.accent : Theme.surface
   border.width: Theme.borderWidth
@@ -29,7 +31,7 @@ Rectangle {
     anchors.verticalCenter: parent.verticalCenter
     height: parent.height - 2 * inset
     width: height
-    radius: height / 2
+    radius: root.rounded ? height / 2 : 0
     color: root.checked ? Theme.accentText : Theme.muted
   }
 
