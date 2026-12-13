@@ -34,6 +34,25 @@ python3 tools/swayshell_module.py build --out /tmp/ai-team
 swayshellctl module install /tmp/ai-team --enable --yes
 ```
 
+## Terminal setup (no panel)
+
+On Linux without a supported desktop bar (or WSL2), configure AI Team from the terminal without adding another agent or service:
+
+```sh
+python3 backend/harness.py setup
+```
+
+In an interactive terminal, press Enter to keep any current value; the wizard shows the exact `backend/harness.py` commands and asks for confirmation before writing. For non-interactive use, pass flags with `--dry-run` to preview or `--yes` to apply (add `--json` for structured output):
+
+```sh
+python3 backend/harness.py setup --agents claude,codex --default claude \
+  --goals superpowers,memory,team,local-tools --usage-guard 90 --dry-run
+```
+
+Available flags: `--agents`, `--default`, `--goals`, `--team recommended|keep`, `--role role=agent:model[:effort]`, `--github-flow on|off`, `--second-coder on|off`, `--usage-guard 90|off`, `--language system|es|en`, `--launcher-menu on|off` (only when a panel host is detected), `--dry-run`, `--json` and `--yes`.
+
+The wizard only reports missing CLIs or profiles; it never installs CLIs or creates accounts. Sign in with each CLI or `python3 backend/harness.py authenticate-profile <id>`, and configure backups or advanced context settings with `memory-configure` and `context-set`. Changes take effect in new sessions.
+
 ## Use
 
 1. Click the bar icon and select your agents. Finish each login in **Settings** if needed.
