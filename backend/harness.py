@@ -961,10 +961,13 @@ def main(argv=None):
         preference = load_config().get('language', 'system')
     except (HarnessError, native_plugins.PluginError, OSError, ValueError):
         preference = 'system'
-    arguments = sys.argv[1:] if argv is None else argv
+    arguments = list(sys.argv[1:] if argv is None else argv)
     if len(arguments) == 2 and arguments[0] == 'set-language' and arguments[1] in ('system', 'es', 'en'):
         preference = arguments[1]
     with i18n.using(i18n.resolve(preference)):
+        if arguments[:1] == ['setup']:
+            import setup_wizard
+            return setup_wizard.main(arguments[1:])
         return _main(argv)
 
 

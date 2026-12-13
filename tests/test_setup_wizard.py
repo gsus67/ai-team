@@ -1,0 +1,562 @@
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
+sys.path.insert(0, str(ROOT / 'tests'))
+
+import state_confinement
+
+
+def _snapshot(
+    *,
+    agents=None,
+    components=None,
+    default_agent='',
+    launcher_menu=False,
+    roles=None,
+    github_flow=False,
+    second_coder=False,
+    usage_guard=None,
+    language='system',
+    host='omarchy',
+):
+    agent_rows = agents if agents is not None else [
+        {'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': False, 'setupState': 'disabled'},
+        {'id': 'codex', 'name': 'Codex', 'installation': 'installed', 'enabled': False, 'setupState': 'disabled'},
+        {'id': 'pi', 'name': 'Pi', 'installation': 'missing', 'enabled': False, 'setupState': 'disabled'},
+    ]
+    comp_map = components if components is not None else {}
+    component_rows = [
+        {
+            'id': key,
+            'enabled': bool(comp_map.get(key, False)),
+            'targets': [
+                {
+                    'agent': row['id'],
+                    'available': row['installation'] == 'installed',
+                    'enabled': bool(comp_map.get(key, False)) and bool(row.get('enabled')),
+                    'verified': bool(comp_map.get(key, False)) and bool(row.get('enabled')),
+                }
+                for row in agent_rows
+            ],
+        }
+        for key in ('superpowers', 'memory', 'team', 'local-tools')
+    ]
+    selected = sorted(row['id'] for row in agent_rows if row.get('enabled'))
+    return {
+        'host': {'name': host, 'version': '', 'cli': ''},
+        'language': 'es',
+        'languagePreference': language,
+        'agents': agent_rows,
+        'components': component_rows,
+        'launcher': {
+            'defaultAgent': default_agent,
+            'menu': {'enabled': launcher_menu},
+        },
+        'team': {
+            'enabled': bool(comp_map.get('team', False)),
+            'selected': selected,
+            'roles': roles if roles is not None else {},
+            'githubFlow': github_flow,
+            'secondCoder': second_coder,
+            'usageGuard': usage_guard if usage_guard is not None else {'enabled': True, 'percent': 90},
+        },
+    }
+
+
+def _completed(stdout, returncode=0, stderr=''):
+    return subprocess.CompletedProcess(['python3'], returncode, stdout=stdout, stderr=stderr)
+
+
+class SetupWizardPlanStepsTests(unittest.TestCase):
+    def test_plan_steps_flags_emit_expected_argv(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[
+                {'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': True, 'setupState': 'ready'},
+                {'id': 'codex', 'name': 'Codex', 'installation': 'installed', 'enabled': False, 'setupState': 'disabled'},
+            ],
+            components={'superpowers': True, 'memory': False, 'team': False, 'local-tools': False},
+            roles={'plan': {'agent': 'claude', 'model': 'sonnet', 'effort': 'medium', 'manual': True}},
+            language='system',
+            host='omarchy',
+        )
+        answers = {
+            'language': 'en',
+            'agents': ['claude', 'codex'],
+            'default': 'codex',
+            'goals': ['superpowers', 'memory', 'team'],
+            'github_flow': True,
+            'second_coder': True,
+            'team': 'recommended',
+            'roles': [('plan', 'claude', 'opus', 'high')],
+            'usage_guard': 85,
+            'launcher_menu': True,
+        }
+        steps = setup_wizard.plan_steps(answers, snap, 'omarchy')
+        self.assertEqual(
+            steps,
+            [
+                ['set-language', 'en'],
+                ['set-agents', 'claude,codex'],
+                ['set-default-agent', 'codex'],
+                ['memory-all', 'enable'],
+                ['team-all', 'enable'],
+                ['team-github', 'true'],
+                ['team-second-coder', 'true'],
+                ['team-recommend'],
+                ['team-set', 'plan', 'claude', 'opus', '--effort', 'high'],
+                ['usage-guard', 'true', '85'],
+                ['launcher-menu', 'true'],
+            ],
+        )
+
+    def test_plan_steps_no_changes_returns_empty(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[{'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': True, 'setupState': 'ready'}],
+            components={'superpowers': True, 'memory': True, 'team': False, 'local-tools': False},
+            default_agent='claude',
+            github_flow=True,
+            second_coder=False,
+            usage_guard={'enabled': True, 'percent': 88},
+            language='es',
+            launcher_menu=True,
+            host='omarchy',
+        )
+        answers = {
+            'language': 'es',
+            'agents': ['claude'],
+            'default': 'claude',
+            'goals': ['superpowers', 'memory'],
+            'team': 'keep',
+            'github_flow': True,
+            'second_coder': False,
+            'usage_guard': 88,
+            'launcher_menu': True,
+        }
+        self.assertEqual(setup_wizard.plan_steps(answers, snap, 'omarchy'), [])
+        self.assertEqual(setup_wizard.plan_steps({}, snap, 'omarchy'), [])
+
+    def test_plan_steps_none_host_omits_launcher_menu(self):
+        import setup_wizard
+        from host_shell import Host
+
+        snap = _snapshot(host='none', launcher_menu=False)
+        self.assertEqual(setup_wizard.plan_steps({'launcher_menu': True}, snap, 'none'), [])
+        self.assertEqual(setup_wizard.plan_steps({'launcher_menu': True}, snap, Host('none', None)), [])
+        self.assertEqual(setup_wizard.plan_steps({'launcher_menu': True}, snap, {'name': 'none'}), [])
+
+    def test_plan_steps_first_selection_disables_unwanted_goals(self):
+        import setup_wizard
+
+        snap = _snapshot()
+        steps = setup_wizard.plan_steps({'agents': ['claude'], 'goals': ['superpowers']}, snap, 'none')
+        self.assertEqual(
+            steps,
+            [
+                ['set-agents', 'claude'],
+                ['superpowers-all', 'enable'],
+                ['memory-all', 'disable'],
+                ['team-all', 'disable'],
+                ['local-tools-all', 'disable'],
+            ],
+        )
+
+    def test_plan_steps_default_ignored_when_agent_not_selected(self):
+        import setup_wizard
+
+        snap = _snapshot()
+        steps = setup_wizard.plan_steps({'agents': ['claude'], 'default': 'codex'}, snap, 'omarchy')
+        self.assertEqual(steps, [['set-agents', 'claude']])
+
+    def test_plan_steps_usage_guard_off(self):
+        import setup_wizard
+
+        snap = _snapshot(usage_guard={'enabled': True, 'percent': 90})
+        self.assertEqual(setup_wizard.plan_steps({'usage_guard': False}, snap, 'none'), [['usage-guard', 'false', '90']])
+        snap_off = _snapshot(usage_guard={'enabled': False, 'percent': 90})
+        self.assertEqual(setup_wizard.plan_steps({'usage_guard': False}, snap_off, 'none'), [])
+
+    def test_plan_steps_never_emits_agent_install_for_missing_cli(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[
+                {'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': False, 'setupState': 'disabled'},
+                {'id': 'codex', 'name': 'Codex', 'installation': 'missing', 'enabled': False, 'setupState': 'disabled'},
+            ],
+        )
+        steps = setup_wizard.plan_steps({'agents': ['claude', 'codex'], 'default': 'codex'}, snap, 'omarchy')
+        self.assertEqual(steps, [['set-agents', 'claude']])
+        self.assertFalse(any(step[0] == 'agent-install' for step in steps))
+
+
+class SetupWizardRunStepTests(unittest.TestCase):
+    def test_run_step_ok_uses_sibling_harness(self):
+        import setup_wizard
+
+        seen = []
+
+        def fake_runner(command):
+            seen.append(command)
+            return _completed(json.dumps({'ok': True, 'message': 'Guardado.', 'data': {'a': 1}}))
+
+        result = setup_wizard.run_step(['usage-guard', 'true', '85'], runner=fake_runner)
+        self.assertEqual(
+            seen,
+            [[sys.executable, str(ROOT / 'backend/harness.py'), 'usage-guard', 'true', '85']],
+        )
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['argv'], ['usage-guard', 'true', '85'])
+        self.assertEqual(result['message'], 'Guardado.')
+        self.assertEqual(result['error'], '')
+        self.assertEqual(result['data'], {'a': 1})
+
+    def test_run_step_ok_false_returns_error(self):
+        import setup_wizard
+
+        def fake_runner(_command):
+            return _completed(json.dumps({'ok': False, 'error': 'Claude Code: fallo'}), returncode=1)
+
+        result = setup_wizard.run_step(['superpowers-all', 'enable'], runner=fake_runner)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['error'], 'Claude Code: fallo')
+
+    def test_run_step_invalid_json_returns_error(self):
+        import setup_wizard
+
+        def fake_runner(_command):
+            return _completed('no-es-json', returncode=1)
+
+        result = setup_wizard.run_step(['status'], runner=fake_runner)
+        self.assertFalse(result['ok'])
+        self.assertTrue(result['error'])
+
+    def test_run_step_skips_dependents_when_set_agents_fails_and_runs_independents(self):
+        import setup_wizard
+
+        snap = _snapshot()
+        calls = []
+
+        def fake_runner(command):
+            argv = command[2:]
+            calls.append(argv)
+            if argv == ['status']:
+                return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+            if argv[0] == 'set-agents':
+                return _completed(json.dumps({'ok': False, 'error': 'Claude Code: error de perfil'}), returncode=1)
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': 'Límite de consumo guardado.'}))
+
+        out = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'claude', '--goals', 'superpowers', '--usage-guard', '85', '--yes'],
+            runner=fake_runner,
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, [['status'], ['set-agents', 'claude'], ['usage-guard', 'true', '85']])
+        self.assertIn('set-agents claude', out.getvalue())
+
+
+class SetupWizardGuardAndModeTests(unittest.TestCase):
+    def test_non_tty_without_flags_exits_2_without_calling_runner(self):
+        import setup_wizard
+
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command)
+            return _completed('{}')
+
+        err = io.StringIO()
+        out = io.StringIO()
+        code = setup_wizard.main([], runner=fake_runner, stdin=io.StringIO(), stdout=out, stderr=err)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertIn('--dry-run', err.getvalue())
+
+    def test_non_tty_flags_without_yes_exits_2_without_writing(self):
+        import setup_wizard
+
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command)
+            return _completed('{}')
+
+        err = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'claude'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=err,
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertIn('--yes', err.getvalue())
+
+    def test_dry_run_no_calls(self):
+        import setup_wizard
+
+        snap = _snapshot()
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        out = io.StringIO()
+        code = setup_wizard.main(
+            ['--dry-run', '--agents', 'claude', '--usage-guard', '85'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+        self.assertIn('set-agents claude', out.getvalue())
+        self.assertIn('usage-guard true 85', out.getvalue())
+
+    def test_json_shape(self):
+        import setup_wizard
+
+        snap = _snapshot()
+
+        def fake_runner(command):
+            argv = command[2:]
+            if argv == ['status']:
+                return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': 'Aplicado.'}))
+
+        out = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'claude', '--usage-guard', '85', '--yes', '--json'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload['ok'])
+        self.assertFalse(payload['dryRun'])
+        self.assertEqual(len(payload['steps']), 2)
+        for step in payload['steps']:
+            self.assertEqual(set(step.keys()), {'argv', 'ok', 'message', 'error'})
+            self.assertTrue(step['ok'])
+        self.assertEqual([item['id'] for item in payload['missing']], ['pi'])
+
+    def test_dry_run_json_shape_without_writes(self):
+        import setup_wizard
+
+        snap = _snapshot()
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        out = io.StringIO()
+        code = setup_wizard.main(
+            ['--dry-run', '--json', '--usage-guard', '80'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload['ok'])
+        self.assertTrue(payload['dryRun'])
+        self.assertEqual(payload['steps'][0]['argv'], ['usage-guard', 'true', '80'])
+
+    def test_missing_cli_is_informed_and_never_installs(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[
+                {'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': False, 'setupState': 'disabled'},
+                {'id': 'codex', 'name': 'Codex', 'installation': 'missing', 'enabled': False, 'setupState': 'disabled'},
+                {'id': 'codex-2', 'name': 'Codex-2', 'installation': 'missing-profile', 'enabled': False, 'setupState': 'disabled'},
+            ],
+        )
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': 'Agentes guardados.'}))
+
+        out = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'claude,codex,codex-2', '--yes'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status'], ['set-agents', 'claude']])
+        text = out.getvalue()
+        self.assertIn('Codex', text)
+        self.assertIn('Codex-2', text)
+        self.assertNotIn('agent-install', text)
+
+    def test_unsupported_install_and_backup_flags_exit_2(self):
+        import setup_wizard
+
+        for bad_argv in (['--install'], ['--backup', '/nowhere']):
+            with self.subTest(argv=bad_argv), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(setup_wizard.main(bad_argv, stdin=io.StringIO(), stdout=io.StringIO()), 2)
+
+
+class _FakeTty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class SetupWizardInteractiveTests(unittest.TestCase):
+    def test_interactive_enter_keeps_current_values(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[{'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': True, 'setupState': 'ready'}],
+            default_agent='claude',
+            host='omarchy',
+        )
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        out = _FakeTty()
+        with patch('builtins.input', side_effect=[''] * 9):
+            code = setup_wizard.main([], runner=fake_runner, stdin=_FakeTty(), stdout=out, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+
+    def test_interactive_eof_before_confirm_makes_no_changes(self):
+        import setup_wizard
+
+        snap = _snapshot(host='omarchy')
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        out = _FakeTty()
+        with patch('builtins.input', side_effect=['claude', EOFError()]):
+            code = setup_wizard.main([], runner=fake_runner, stdin=_FakeTty(), stdout=out, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+
+    def test_interactive_confirm_executes_changes_and_none_host_skips_menu(self):
+        import setup_wizard
+
+        snap = _snapshot(host='none')
+        calls = []
+
+        def fake_runner(command):
+            argv = command[2:]
+            calls.append(argv)
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': 'Límite de consumo guardado.'}))
+
+        # 7 prompts on host=none (no selected agents -> skips default prompt; host=none -> skips launcher-menu prompt)
+        # 1:agents='', 2:goals='', 3:team='', 4:github='', 5:second_coder='', 6:usage_guard='85', 7:language='', confirm='s'
+        answers = ['', '', '', '', '', '85', '', 's']
+        out = _FakeTty()
+        with patch('builtins.input', side_effect=answers):
+            code = setup_wizard.main([], runner=fake_runner, stdin=_FakeTty(), stdout=out, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status'], ['usage-guard', 'true', '85']])
+        self.assertNotIn('launcher-menu', out.getvalue())
+
+    def test_interactive_decline_confirm_makes_no_changes(self):
+        import setup_wizard
+
+        snap = _snapshot(host='none')
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        out = _FakeTty()
+        with patch('builtins.input', side_effect=['', '', '', '', '', '85', '', 'n']):
+            code = setup_wizard.main([], runner=fake_runner, stdin=_FakeTty(), stdout=out, stderr=io.StringIO())
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+        self.assertIn('usage-guard true 85', out.getvalue())
+
+
+class SetupWizardIntegrationTests(unittest.TestCase):
+    def _confined_root(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / 'home').mkdir(parents=True, exist_ok=True)
+        state_confinement.isolate_env(self, root)
+        state_confinement.guard_writes(self, root)
+        return root
+
+    def test_setup_integration_confined(self):
+        import harness
+
+        root = self._confined_root()
+        with patch.dict(os.environ, {'PATH': '', 'LANG': 'es_ES.UTF-8', 'LC_ALL': '', 'LC_MESSAGES': ''}):
+            help_out = io.StringIO()
+            with contextlib.redirect_stdout(help_out):
+                self.assertEqual(harness.main(['setup', '--help']), 0)
+            self.assertIn('--dry-run', help_out.getvalue())
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = harness.main(['setup', '--usage-guard', '85', '--language', 'en', '--yes'])
+            self.assertEqual(code, 0)
+
+            settings_file = root / 'config/omarchy-ai-team/settings.json'
+            self.assertTrue(settings_file.is_file())
+            saved = json.loads(settings_file.read_text())
+            self.assertEqual(saved['language'], 'en')
+            self.assertEqual(saved['usageGuard'], {'enabled': True, 'percent': 85})
+
+            before = settings_file.read_text()
+            dry_out = io.StringIO()
+            with contextlib.redirect_stdout(dry_out):
+                self.assertEqual(harness.main(['setup', '--dry-run', '--agents', 'none']), 0)
+            self.assertEqual(settings_file.read_text(), before)
+
+    def test_setup_broken_settings_fails_without_writing(self):
+        import harness
+
+        root = self._confined_root()
+        settings_file = root / 'config/omarchy-ai-team/settings.json'
+        settings_file.parent.mkdir(parents=True)
+        settings_file.write_text('{bad')
+        with patch.dict(os.environ, {'PATH': ''}):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = harness.main(['setup', '--dry-run'])
+            self.assertEqual(code, 1)
+            self.assertEqual(settings_file.read_text(), '{bad')
+
+
+if __name__ == '__main__':
+    unittest.main()
