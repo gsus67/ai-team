@@ -282,6 +282,26 @@ class ContextStateTests(unittest.TestCase):
                 self.assertEqual(run.call_args.kwargs['cwd'], self.instance['cwd'])
                 self.assertIn('notifications/initialized', run.call_args.kwargs['input'])
 
+    def test_empty_stdin_checkpoint_explains_stdin_usage_and_non_stable_instructions_show_printf(self):
+        import contextlib
+        import io
+        for raw in ('', '   \n\t '):
+            output = io.StringIO()
+            with self.subTest(raw=raw):
+                with patch.object(self.module, 'ECC', return_value=self.vault), \
+                        patch.object(sys, 'stdin', io.StringIO(raw)), contextlib.redirect_stdout(output):
+                    code = self.module.main(['checkpoint', '--instance', json.dumps(self.instance)])
+                reply = json.loads(output.getvalue())
+                self.assertEqual(code, 1)
+                self.assertEqual(reply['status'], 'failed')
+                self.assertIn('Falta el JSON del checkpoint por stdin; ejemplo: printf', reply['error'])
+                self.assertNotIn('Expecting value', reply['error'])
+                self.assertEqual(self.vault.calls, [])
+        unstable = {**self.instance, 'policy': {**self.instance['policy'], 'stable_prompt_prefix': False}}
+        text = self.module.instructions(unstable)
+        self.assertIn("printf '%s' '{\"plan\":[],\"decisions\":[],\"files\":[],\"errors\":[],\"pending\":[]}' | ", text)
+        self.assertNotIn('printf', self.module.instructions(self.instance))
+
 
 if __name__ == '__main__': unittest.main()
 
