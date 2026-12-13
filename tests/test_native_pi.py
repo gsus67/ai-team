@@ -316,6 +316,17 @@ class XiaomiProviderTests(unittest.TestCase):
         pi.default_model(tokenplan,'xiaomi/mimo-v2.6-pro-ultraspeed')
         self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi-token-plan-sgp','defaultModel':'mimo-v2.6-pro-ultraspeed'})
 
+    def test_disabling_xiaomi_revokes_its_paid_consent_in_any_mode(self):
+        config={'piProviders':{},'piXiaomiMode':'api'}
+        pi.provider_choice(config,'xai',True,True)
+        pi.provider_choice(config,'xiaomi',True,True)
+        pi.provider_choice(config,'xiaomi',True,mode='tokenplan')
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+        with self.assertRaises(native_plugins.PluginError):
+            pi.provider_choice(config,'xiaomi',True,mode='api')
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+
     def test_tokenplan_region_needs_no_payment_and_uses_its_own_provider(self):
         original={'defaultProvider':'local','defaultModel':'native'}
         (pi.home()/'settings.json').write_text(json.dumps(original))

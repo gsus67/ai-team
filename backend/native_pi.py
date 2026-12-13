@@ -379,7 +379,11 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
     if provider=='xai' or (provider=='xiaomi' and new_mode=='api'):
         set_paid(config,provider,enabled and (confirmed or approved[provider]))
     elif 'piPaidApproved' in config:
-        config['piPaidApproved']=paid_flags(config)
+        flags=paid_flags(config)
+        # Disabling Xiaomi revokes its consent in any mode: the token plan can
+        # come back as the paid API, which must ask again.
+        if provider=='xiaomi' and not enabled:flags['xiaomi']=False
+        config['piPaidApproved']=flags
     # A newly configured connection needs its own check, even if the CLI has
     # not changed. Native credentials remain exclusively in Pi.
     config.get('piProviderChecks',{}).pop(provider,None)
