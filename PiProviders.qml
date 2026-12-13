@@ -22,6 +22,11 @@ ColumnLayout {
   readonly property var catalog: root.info.catalog || ({})
   readonly property var xaiCheck: (root.info.checks || {}).xai || ({})
   readonly property var nousCheck: (root.info.checks || {}).nous || ({})
+  readonly property var xiaomiCheck: (root.info.checks || {}).xiaomi || ({})
+  readonly property var xiaomiMode: root.info.xiaomiMode || "api"
+  readonly property var xiaomiModels: ["mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed"]
+  readonly property var xiaomiModelOptions: [{value: "", label: root.tr("Elegir modelo Xiaomi MiMo")}].concat(root.xiaomiModels.map(id => ({value: "xiaomi/" + id, label: id})))
+  readonly property string xiaomiPaidExplanation: root.tr("Autorizar Xiaomi MiMo como proveedor externo de pago para los modelos que elijas en Pi. Las consultas pueden consumir saldo. Esta acción solo configura la preferencia: no envía código, no inicia consultas ni omite permisos. La autenticación se completa en Pi.")
   readonly property var modelOptions: [{value:"",label:root.tr("Elegir modelo xAI")}].concat((root.catalog.models || []).filter(row => row.provider === "xai").map(row => ({value:row.id,label:row.label})))
   signal commandRequested(var arguments)
   signal authorizationRequested(var arguments, string explanation)
@@ -53,7 +58,7 @@ ColumnLayout {
     Ui.Button {
       objectName: "pi-auth"
       text: root.tr("Iniciar sesión")
-      visible: root.selected && (!!root.providers.xai || !!root.providers.nous)
+      visible: root.selected && (!!root.providers.xai || !!root.providers.nous || !!root.providers.xiaomi)
       enabled: !root.busy
       onClicked: root.commandRequested(["pi-auth"])
     }
@@ -94,6 +99,67 @@ ColumnLayout {
     value: root.info.model || ""
     enabled: !root.busy && root.selected && !!root.providers.xai && !root.catalog.stale
     onChanged: value => { if (value) root.commandRequested(["pi-model",value]) }
+  }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: root.metrics.xxs
+    CompactRow {
+      id: xiaomi
+      objectName: "pi-provider-xiaomi"
+      Layout.fillWidth: true
+      label: root.tr("Xiaomi MiMo · API de pago")
+      status: !root.providers.xiaomi ? root.tr("Desactivado") : root.xiaomiMode === "tokenplan" ? root.tr("Sin verificar") : root.xiaomiCheck.remoteVerified ? root.tr("Conectado · {modelo}", {modelo: root.xiaomiCheck.model}) : root.xiaomiCheck.ready ? root.tr("Conexión pendiente") : root.tr("Autenticación pendiente")
+      checked: !!root.providers.xiaomi
+      busy: root.busy
+      navigationEnabled: false
+      enabled: !root.busy && root.selected
+      onToggled: {
+        if (root.providers.xiaomi) root.commandRequested(["pi-provider","xiaomi","false"])
+        else if (root.xiaomiMode === "tokenplan") root.commandRequested(["pi-provider","xiaomi","true"])
+        else root.authorizationRequested(["pi-provider","xiaomi","true","--confirm-paid"], root.xiaomiPaidExplanation)
+      }
+    }
+  }
+  RoomyDropdown {
+    objectName: "pi-xiaomi-mode"
+    Layout.fillWidth: true
+    label: root.tr("Modo Xiaomi MiMo")
+    options: [{value: "api", label: root.tr("API key · pago")}, {value: "tokenplan", label: root.tr("Token plan · sin verificar")}]
+    value: root.xiaomiMode
+    enabled: !root.busy && root.selected
+    onChanged: value => {
+      if (!value || value === root.xiaomiMode) return
+      var command = ["pi-provider","xiaomi",root.providers.xiaomi ? "true" : "false","--mode",value]
+      if (value === "api") root.authorizationRequested(command.concat("--confirm-paid"), root.xiaomiPaidExplanation)
+      else root.commandRequested(command)
+    }
+  }
+  RoomyDropdown {
+    objectName: "pi-xiaomi-model"
+    Layout.fillWidth: true
+    label: root.tr("Modelo Xiaomi MiMo · sesiones nuevas")
+    options: root.xiaomiModelOptions
+    value: (root.info.model || "").startsWith("xiaomi/") ? root.info.model : ""
+    enabled: !root.busy && root.selected && !!root.providers.xiaomi && (root.xiaomiMode !== "api" || !!root.info.paidApproved)
+    onChanged: value => { if (value) root.commandRequested(["pi-model",value]) }
+  }
+  Flow {
+    Layout.fillWidth: true
+    spacing: root.metrics.xxs
+    Ui.Button {
+      objectName: "pi-check-xiaomi"
+      text: root.tr("Comprobar Xiaomi MiMo")
+      visible: root.selected && !!root.providers.xiaomi
+      enabled: !root.busy
+      onClicked: root.commandRequested(["pi-provider-check","xiaomi"])
+    }
+    Ui.Button {
+      objectName: "pi-probe-xiaomi"
+      text: root.tr("Probar · pago")
+      visible: root.selected && !!root.providers.xiaomi && root.xiaomiMode === "api" && !!root.info.paidApproved && (root.info.model || "").startsWith("xiaomi/")
+      enabled: !root.busy
+      onClicked: root.commandRequested(["pi-provider-probe","xiaomi",root.info.model])
+    }
   }
   RowLayout {
     Layout.fillWidth: true
