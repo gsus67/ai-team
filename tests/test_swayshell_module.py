@@ -214,6 +214,35 @@ class SwayshellModuleTests(unittest.TestCase):
         self.assertEqual(sorted(font_members - font_declared), [])
         self.assertEqual(sorted(spacing_members - spacing_declared), [])
 
+    def test_shim_uses_fixed_spacing_and_relative_font_sizes(self):
+        style = (ROOT / 'swayshell/shim/Commons/Style.qml').read_text(encoding='utf-8')
+        metrics = dict(re.findall(r'^\s*readonly property int (\w+): (.+)$', style, re.MULTILINE))
+        for name, value in {
+            'xxs': '2', 'xs': '3', 'sm': '4', 'md': '6', 'lg': '8', 'xl': '10',
+            'xxl': '12', 'xxxl': '14', 'huge': '18', 'controlGap': '8',
+            'controlPaddingX': '10', 'rowPaddingX': '12', 'panelGap': '14',
+            'body': '12', 'caption': 'body - 1', 'title': 'body + 2',
+        }.items():
+            with self.subTest(metric=name):
+                self.assertEqual(metrics.get(name), value)
+
+    def test_sway_panel_uses_panel_gap_for_outer_margin(self):
+        panel = (ROOT / 'swayshell/SwayPanel.qml').read_text(encoding='utf-8')
+        self.assertIn('anchors.margins: Style.spacing.panelGap', panel)
+        self.assertIn('implicitWidth: Style.space(380) + 2 * Style.spacing.panelGap', panel)
+        self.assertIn('implicitHeight: root.targetContentHeight + 2 * Style.spacing.panelGap', panel)
+        self.assertIn('Math.round(root.screen.height * 0.8) - 2 * Style.spacing.panelGap', panel)
+
+    def test_toggle_switch_rounds_both_rectangles_only_for_positive_theme_radius(self):
+        toggle_switch = ROOT / 'swayshell/shim/Ui/ToggleSwitch.qml'
+        qml = _strip_line_comments(toggle_switch.read_text(encoding='utf-8'))
+        radius_bindings = re.findall(r'^[ \t]*radius: (.+)$', qml, re.MULTILINE)
+        self.assertEqual(radius_bindings, [
+            'rounded ? height / 2 : 0',
+            'root.rounded ? height / 2 : 0',
+        ])
+        self.assertIn('readonly property bool rounded: Style.cornerRadius > 0', qml)
+
     def test_backend_runner_limits_match_omarchy_watchdog(self):
         backend_qml = (ROOT / 'swayshell/state/AiTeamBackend.qml').read_text(encoding='utf-8')
         panel_qml = (ROOT / 'Panel.qml').read_text(encoding='utf-8')

@@ -1,5 +1,4 @@
 import QtQuick
-import qs.core
 import "state"
 import "shim/Ui" as Ui
 import "shim/Commons"
@@ -12,14 +11,14 @@ Item {
   required property var services
 
   readonly property int maxContentHeight: root.screen && root.screen.height > 0
-    ? Math.min(Style.space(560), Math.round(root.screen.height * 0.8) - 2 * Theme.spacing)
+    ? Math.min(Style.space(560), Math.round(root.screen.height * 0.8) - 2 * Style.spacing.panelGap)
     : Style.space(560)
   readonly property int targetContentHeight: harnessContent.page === "settings"
     ? root.maxContentHeight
     : Math.min(root.maxContentHeight, Math.max(Style.space(220), harnessContent.implicitHeight))
 
-  implicitWidth: Style.space(380) + 2 * Theme.spacing
-  implicitHeight: root.targetContentHeight + 2 * Theme.spacing
+  implicitWidth: Style.space(380) + 2 * Style.spacing.panelGap
+  implicitHeight: root.targetContentHeight + 2 * Style.spacing.panelGap
 
   Component.onCompleted: {
     AiTeamBackend.panelOpened()
@@ -39,7 +38,7 @@ Item {
     id: harnessContent
     objectName: "harnessContent"
     anchors.fill: parent
-    anchors.margins: Theme.spacing
+    anchors.margins: Style.spacing.panelGap
     translations: AiTeamBackend.translations
     snapshot: AiTeamBackend.snapshot
     busy: AiTeamBackend.busy
