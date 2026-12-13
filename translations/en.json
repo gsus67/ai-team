@@ -882,5 +882,6 @@
   "No ejecutes comandos de shell (en modo headless se deniegan); usa solo tus herramientas de leer y editar archivos; las pruebas las ejecuta quien dirige.": "Do not run shell commands (they are denied in headless mode); use only your file reading and editing tools; tests are run by the lead.",
   "agy denegó acciones por falta de permiso en modo headless: {acciones}.": "agy denied actions due to missing permissions in headless mode: {acciones}.",
   "Cuota: 5 h {cinco} % · semanal {semana} %": "Quota: 5 h {cinco} % · weekly {semana} %",
-  "Cuota casi agotada: pasa el trabajo al otro programador. 5 h {cinco} % · semanal {semana} %": "Quota almost exhausted: hand the work over to the other coder. 5 h {cinco} % · weekly {semana} %"
+  "Cuota casi agotada: pasa el trabajo al otro programador. 5 h {cinco} % · semanal {semana} %": "Quota almost exhausted: hand the work over to the other coder. 5 h {cinco} % · weekly {semana} %",
+  "Falta el JSON del checkpoint por stdin; ejemplo: printf '%s' '{\"plan\":[],\"decisions\":[],\"files\":[],\"errors\":[],\"pending\":[]}' | <comando>": "Missing checkpoint JSON on stdin; example: printf '%s' '{\"plan\":[],\"decisions\":[],\"files\":[],\"errors\":[],\"pending\":[]}' | <command>"
 }
