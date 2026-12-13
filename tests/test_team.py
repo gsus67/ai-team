@@ -277,6 +277,22 @@ class TeamTests(unittest.TestCase):
         team.set_role(config, 'simple', 'pi', 'xai/grok', '', selected={'pi'}, catalog=cat, free_pi=[], paid_ok=True)
         self.assertEqual(config['team']['roles']['simple']['model'], 'xai/grok')
 
+    def test_consent_is_per_provider_and_tokenplan_is_not_paid(self):
+        cat = {'pi': [{'id': 'xiaomi/mimo-v2.6-pro'}]}
+        with self.assertRaisesRegex(team.TeamError, 'pago'):
+            team.set_role({'team': {}}, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': True, 'xiaomi': False})
+        self.assertFalse(next(row for row in team.options({'pi'}, cat, [], False, True)
+                              if row['model'] == 'xiaomi/mimo-v2.6-pro')['paid'])
+        config = {'piXiaomiMode': 'tokenplan'}
+        team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                      selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+        config = {'piXiaomiMode': 'api'}
+        team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                      selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': False, 'xiaomi': True})
+        self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+
     def test_invalid_role_model_effort_or_agent_rejected(self):
         for key, agent, model, effort in (('bad', 'claude', 'opus', ''), ('plan', 'pi', 'opus', ''),
                                          ('plan', 'claude', 'unknown', ''), ('plan', 'codex', 'gpt-6.1-sol', 'unknown')):

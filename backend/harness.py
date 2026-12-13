@@ -859,7 +859,7 @@ def _status(config=None, *, include_usage=True):
                          "menu": native_launcher.inspect_menu(config, AGENTS, Path(__file__).resolve())},
             "memory": memory_info,
             "aiCheck": config.get('aiCheck', {}),
-            "pi": {"providers": native_pi.provider_settings(config), "paidApproved": config.get("piPaidApproved",False),
+            "pi": {"providers": native_pi.provider_settings(config), "paidApproved": native_pi.paid_flags(config),
                    "xiaomiMode": native_pi.xiaomi_mode(config),
                    "checks": provider_checks, "model": config.get("piManagedModel",{}).get("model", ""),
                    "catalog": catalog, "nousCatalog": config.get("piNousCatalog",{}), "quota": nous_quota.settings(config),
@@ -1202,7 +1202,7 @@ def _main(argv=None):
             if args.command=='pi-provider':
                 if args.enabled=='false':
                     config.setdefault('piProviders',{})[args.provider]=False
-                    if args.provider=='xai':config['piPaidApproved']=False
+                    if args.provider=='xai':native_pi.set_paid(config,'xai',False)
                     save_config(config)
                 native_pi.provider_choice(config,args.provider,args.enabled=='true',args.confirm_paid,settings_file=config_path(),mode=args.mode)
                 save_config(config)
@@ -1335,13 +1335,13 @@ def _main(argv=None):
                 notes = team.set_roles(config, [('plan', args.plan_agent, args.plan_model, args.plan_effort),
                                         ('review', args.review_agent, args.review_model, args.review_effort)],
                                selected=selected, catalog=catalog, free_pi=free_pi,
-                               paid_ok=config.get('piPaidApproved', False))
+                               paid_ok=native_pi.paid_flags(config))
                 message = ' '.join([tr('Papeles guardados.'), *notes])
             elif args.command == 'team-set':
                 selected, catalog, free_pi = team_context(config)
                 notes = team.set_role(config, args.role, args.agent, args.model, args.effort,
                               selected=selected, catalog=catalog, free_pi=free_pi,
-                              paid_ok=config.get('piPaidApproved', False))
+                              paid_ok=native_pi.paid_flags(config))
                 message = ' '.join([tr('Papel guardado.'), *notes])
             elif args.command == 'team-recommend':
                 team.reset(config)

@@ -177,7 +177,7 @@ class PiProviderTests(unittest.TestCase):
         changed={**pi.read('settings.json'),'defaultModel':'user-changed'}
         pi.write('settings.json',pi.read('settings.json'),changed)
         pi.provider_choice(config,'xai',False);self.assertEqual(pi.read('settings.json'),changed)
-        self.assertFalse(config['piPaidApproved']);self.assertNotIn('piManagedModel',config)
+        self.assertFalse(config['piPaidApproved']['xai']);self.assertNotIn('piManagedModel',config)
 
     def test_auth_check_never_prints_or_retains_credentials_and_nous_does_not_connect(self):
         response={'status':'ready','credential':'synthetic-secret-never-retain'}
@@ -239,14 +239,45 @@ class XiaomiProviderTests(unittest.TestCase):
         with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True)
         self.assertNotIn('xiaomi',config.get('piProviders',{}))
         pi.provider_choice(config,'xiaomi',True,True)
-        self.assertTrue(config['piProviders']['xiaomi']);self.assertTrue(config['piPaidApproved'])
+        self.assertTrue(config['piProviders']['xiaomi'])
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':True})
         pi.provider_choice(config,'xiaomi',False)
-        self.assertFalse(config['piPaidApproved'])
+        self.assertFalse(config['piPaidApproved']['xiaomi'])
         tokenplan={'piProviders':{},'piXiaomiMode':'tokenplan'}
         pi.provider_choice(tokenplan,'xiaomi',True)
         self.assertTrue(tokenplan['piProviders']['xiaomi']);self.assertNotIn('piPaidApproved',tokenplan)
         with self.assertRaises(native_plugins.PluginError):pi.provider_choice(tokenplan,'xiaomi',True,mode='api')
         self.assertEqual(tokenplan['piXiaomiMode'],'tokenplan')
+
+    def test_paid_consent_is_per_provider_and_never_shared(self):
+        config={'piProviders':{}}
+        pi.provider_choice(config,'xai',True,True)
+        pi.provider_choice(config,'xiaomi',True,True)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':True})
+        pi.provider_choice(config,'xai',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':True})
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':False})
+
+    def test_xai_consent_never_enables_xiaomi_api_without_its_own(self):
+        config={'piProviders':{},'piPaidApproved':{'xai':True}}
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True)
+        self.assertNotIn('xiaomi',config['piProviders'])
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True,mode='api')
+        pi.provider_choice(config,'xiaomi',True,True)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':True})
+        self.assertTrue(config['piProviders']['xiaomi'])
+
+    def test_legacy_paid_flag_migrates_to_xai_only(self):
+        config={'piProviders':{'nous':True},'piPaidApproved':True}
+        self.assertEqual(pi.paid_flags(config),{'xai':True,'xiaomi':False})
+        self.assertEqual(pi.paid_flags({'piPaidApproved':False}),{'xai':False,'xiaomi':False})
+        self.assertEqual(pi.paid_flags({'piPaidApproved':{'xai':True}}),{'xai':True,'xiaomi':False})
+        pi.provider_choice(config,'nous',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+        for value in ({'xai':True,'nous':False},{'xai':1},'yes'):
+            with self.subTest(value=value),self.assertRaises(native_plugins.PluginError):
+                pi.provider_settings({'piPaidApproved':value})
 
     def test_xiaomi_auth_check_only_sees_entry_presence_and_never_the_value(self):
         secret=json.dumps({'xiaomi':{'type':'api','apiKey':'synthetic-secret-never-retain'}})
@@ -293,11 +324,12 @@ class XiaomiProviderTests(unittest.TestCase):
             with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',config,'xiaomi','xiaomi/mimo-v2.6-pro',None)
             run.assert_not_called()
         with patch.object(pi.subprocess,'run') as run:
-            with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',{**config,'piPaidApproved':True},'xiaomi','xiaomi/mimo-v9-pro',None)
+            with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',{**config,'piPaidApproved':{'xai':False,'xiaomi':True}},'xiaomi','xiaomi/mimo-v9-pro',None)
             run.assert_not_called()
+        config['piPaidApproved']={'xai':False,'xiaomi':True}
         response={'type':'message_end','message':{'role':'assistant','stopReason':'stop','content':[{'type':'text','text':'synthetic-do-not-retain'}]}}
         with patch.object(pi.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(response),'')) as run:
-            result=pi.probe_provider('/native/pi',{**config,'piPaidApproved':True},'xiaomi','xiaomi/mimo-v2.6-pro',None)
+            result=pi.probe_provider('/native/pi',config,'xiaomi','xiaomi/mimo-v2.6-pro',None)
         self.assertTrue(result['remoteVerified']);self.assertEqual(result['model'],'xiaomi/mimo-v2.6-pro')
         self.assertNotIn('synthetic-do-not-retain',json.dumps(result))
 

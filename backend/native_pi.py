@@ -15,6 +15,7 @@ from atomic_files import atomic_write
 
 
 PI_PROVIDERS=('xai','nous','xiaomi')
+PAID_PROVIDERS=('xai','xiaomi')
 XIAOMI_MODELS=('mimo-v2.6-pro','mimo-v2.6-flash','mimo-v2.6-pro-ultraspeed')
 XIAOMI_MODES=('api','tokenplan')
 
@@ -245,7 +246,7 @@ def provider_settings(config):
     providers=config.get('piProviders',{})
     if (not isinstance(providers,dict) or set(providers)-set(PI_PROVIDERS)
             or any(type(value) is not bool for value in providers.values())
-            or type(config.get('piPaidApproved',False)) is not bool
+            or not valid_paid(config.get('piPaidApproved',False))
             or config.get('piXiaomiMode','api') not in XIAOMI_MODES):
         raise native_plugins.PluginError(tr('Las preferencias de proveedores Pi no son válidas; se conservan.'))
     checks=config.get('piProviderChecks',{})
@@ -290,6 +291,23 @@ def xiaomi_mode(config):
     return config.get('piXiaomiMode','api')
 
 
+def valid_paid(value):
+    # The legacy boolean approved xAI only, its historical provider.
+    return type(value) is bool or (type(value) is dict and not set(value)-set(PAID_PROVIDERS)
+                                   and all(type(flag) is bool for flag in value.values()))
+
+
+def paid_flags(config):
+    value=config.get('piPaidApproved',False)
+    if not isinstance(value,dict):return {'xai': value is True, 'xiaomi': False}
+    return {name:value.get(name,False) is True for name in PAID_PROVIDERS}
+
+
+def set_paid(config,provider,value):
+    if provider not in PAID_PROVIDERS:raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+    flags=paid_flags(config);flags[provider]=bool(value);config['piPaidApproved']=flags
+
+
 def xiaomi_auth_entry():
     # Only entry presence is checked; the credential value is never returned,
     # stored, printed or compared.
@@ -304,9 +322,10 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
     if mode is not None and (provider!='xiaomi' or mode not in XIAOMI_MODES):
         raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
     new_mode=mode if mode is not None else xiaomi_mode(config)
-    if enabled and provider=='xai' and not (confirmed or config.get('piPaidApproved')):
+    approved=paid_flags(config)
+    if enabled and provider=='xai' and not (confirmed or approved['xai']):
         raise native_plugins.PluginError(tr('xAI requiere consentimiento explícito para utilizar una API externa de pago.'))
-    if enabled and provider=='xiaomi' and new_mode=='api' and not (confirmed or config.get('piPaidApproved')):
+    if enabled and provider=='xiaomi' and new_mode=='api' and not (confirmed or approved['xiaomi']):
         raise native_plugins.PluginError(tr('Xiaomi MiMo requiere consentimiento explícito para utilizar una API externa de pago.'))
     if provider=='nous' and not enabled:
         remove_nous(config)
@@ -330,7 +349,9 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
     if mode is not None:config['piXiaomiMode']=mode
     providers[provider]=enabled;config['piProviders']=providers
     if provider=='xai' or (provider=='xiaomi' and new_mode=='api'):
-        config['piPaidApproved']=enabled and (confirmed or config.get('piPaidApproved',False))
+        set_paid(config,provider,enabled and (confirmed or approved[provider]))
+    elif 'piPaidApproved' in config:
+        config['piPaidApproved']=paid_flags(config)
     # A newly configured connection needs its own check, even if the CLI has
     # not changed. Native credentials remain exclusively in Pi.
     config.get('piProviderChecks',{}).pop(provider,None)
@@ -339,13 +360,13 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
 def default_model(config,model):
     provider,_,name=model.partition('/')
     if provider=='xai':
-        if not provider_settings(config)['xai'] or not config.get('piPaidApproved'):
+        if not provider_settings(config)['xai'] or not paid_flags(config)['xai']:
             raise native_plugins.PluginError(tr('Activa xAI con consentimiento antes de elegir su modelo.'))
         catalog=config.get('agentCatalogs',{}).get('pi',{})
         if not any(row.get('id')==model for row in catalog.get('models',[])):
             raise native_plugins.PluginError(tr('Consulta el catálogo de Pi antes de elegir ese modelo.'))
     elif provider=='xiaomi':
-        if not provider_settings(config)['xiaomi'] or (xiaomi_mode(config)=='api' and not config.get('piPaidApproved')):
+        if not provider_settings(config)['xiaomi'] or (xiaomi_mode(config)=='api' and not paid_flags(config)['xiaomi']):
             raise native_plugins.PluginError(tr('Activa Xiaomi MiMo con consentimiento antes de elegir su modelo.'))
         if name not in XIAOMI_MODELS:
             raise native_plugins.PluginError(tr('Ese modelo de Xiaomi MiMo no está admitido.'))
@@ -494,12 +515,12 @@ def nous_model_allowed(config,model,require_connection=True,settings_file=None):
 def probe_provider(binary,config,provider,model,settings_file):
     if not provider_settings(config).get(provider) or not model.startswith(provider+'/'):
         raise native_plugins.PluginError(tr('El proveedor/modelo no está habilitado.'))
-    if provider=='xai' and (not config.get('piPaidApproved') or not any(row.get('id')==model for row in config.get('agentCatalogs',{}).get('pi',{}).get('models',[]))):
+    if provider=='xai' and (not paid_flags(config)['xai'] or not any(row.get('id')==model for row in config.get('agentCatalogs',{}).get('pi',{}).get('models',[]))):
         raise native_plugins.PluginError(tr('Falta consentimiento o catálogo para probar ese modelo externo de pago.'))
     if provider=='xiaomi':
         if xiaomi_mode(config)!='api':
             raise native_plugins.PluginError(tr('El modo tokenplan de Xiaomi MiMo está sin verificar; AI Team no inicia esa prueba.'))
-        if not config.get('piPaidApproved') or model.partition('/')[2] not in XIAOMI_MODELS:
+        if not paid_flags(config)['xiaomi'] or model.partition('/')[2] not in XIAOMI_MODELS:
             raise native_plugins.PluginError(tr('Falta consentimiento o modelo admitido para probar ese modelo externo de pago.'))
     if provider=='nous':nous_model_allowed(config,model,settings_file=settings_file)
     args=[binary,'--print','--mode','json','--no-session','--offline','--no-tools','--no-extensions',
