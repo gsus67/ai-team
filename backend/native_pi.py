@@ -14,6 +14,11 @@ import native_plugins
 from atomic_files import atomic_write
 
 
+PI_PROVIDERS=('xai','nous','xiaomi')
+XIAOMI_MODELS=('mimo-v2.6-pro','mimo-v2.6-flash','mimo-v2.6-pro-ultraspeed')
+XIAOMI_MODES=('api','tokenplan')
+
+
 def home():
     path=Path(os.environ.get('PI_CODING_AGENT_DIR', str(Path.home()/'.pi/agent')))
     return memory_archive.safe_path(path)
@@ -55,8 +60,8 @@ def metadata(binary, commands=('get_commands',), *, skills=(), extensions=(), ca
         # Bundled catalog only. Placeholders are synthetic and never used in a
         # request; readiness is checked separately in the user's native profile.
         for provider in catalog_providers:
-            if provider!='xai':raise native_plugins.PluginError(tr('Proveedor de catálogo no admitido.'))
-            environment['XAI_API_KEY']='ai-team-offline-catalog-placeholder'
+            if provider not in ('xai','xiaomi'):raise native_plugins.PluginError(tr('Proveedor de catálogo no admitido.'))
+            environment[{'xai':'XAI_API_KEY','xiaomi':'XIAOMI_API_KEY'}[provider]]='ai-team-offline-catalog-placeholder'
         if nous_catalog and nous_catalog.get('models'):
             agent=base/'agent';agent.mkdir()
             (agent/'models.json').write_text(json.dumps({'providers':{'nous':{'baseUrl':NOUS_URL,'api':'openai-completions','apiKey':'ai-team-offline-catalog-placeholder','models':nous_catalog['models']}}}))
@@ -72,7 +77,7 @@ def metadata(binary, commands=('get_commands',), *, skills=(), extensions=(), ca
 
 
 def model_catalog(binary,nous_catalog=None):
-    rows=metadata(binary,('get_available_models',),catalog_providers=('xai',),nous_catalog=nous_catalog)['get_available_models']['models']
+    rows=metadata(binary,('get_available_models',),catalog_providers=('xai','xiaomi'),nous_catalog=nous_catalog)['get_available_models']['models']
     result=[]
     for row in rows:
         if not isinstance(row,dict) or not isinstance(row.get('id'),str) or not isinstance(row.get('provider'),str):
@@ -238,12 +243,13 @@ def provider_settings(config):
     import nous_quota
     nous_quota.settings(config)
     providers=config.get('piProviders',{})
-    if (not isinstance(providers,dict) or set(providers)-{'xai','nous'}
+    if (not isinstance(providers,dict) or set(providers)-set(PI_PROVIDERS)
             or any(type(value) is not bool for value in providers.values())
-            or type(config.get('piPaidApproved',False)) is not bool):
+            or type(config.get('piPaidApproved',False)) is not bool
+            or config.get('piXiaomiMode','api') not in XIAOMI_MODES):
         raise native_plugins.PluginError(tr('Las preferencias de proveedores Pi no son válidas; se conservan.'))
     checks=config.get('piProviderChecks',{})
-    if (not isinstance(checks,dict) or set(checks)-{'xai','nous'} or any(not isinstance(row,dict)
+    if (not isinstance(checks,dict) or set(checks)-set(PI_PROVIDERS) or any(not isinstance(row,dict)
             or set(row)-{'ready','remoteVerified','checkedAt','detail','binary','version','model'}
             or any(type(row.get(key,False)) is not bool for key in ('ready','remoteVerified'))
             or any(not isinstance(row.get(key,''),str) for key in ('checkedAt','detail','binary','version','model')) for row in checks.values())):
@@ -277,25 +283,41 @@ def provider_settings(config):
             or set(managed['previous'])-{'defaultProvider','defaultModel'}
             or any(not isinstance(value,str) for value in managed['previous'].values())):
         raise native_plugins.PluginError(tr('El modelo gestionado de Pi no tiene formato válido.'))
-    return {'xai':providers.get('xai',False),'nous':providers.get('nous',False)}
+    return {name:providers.get(name,False) for name in PI_PROVIDERS}
 
 
-def provider_choice(config,provider,enabled,confirmed=False,settings_file=None):
+def xiaomi_mode(config):
+    return config.get('piXiaomiMode','api')
+
+
+def xiaomi_auth_entry():
+    # Only entry presence is checked; the credential value is never returned,
+    # stored, printed or compared.
+    try:return 'xiaomi' in read('auth.json')
+    except (OSError,ValueError,native_plugins.PluginError):return False
+
+
+def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,mode=None):
     providers=provider_settings(config)
     if provider not in providers or type(enabled) is not bool:
         raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+    if mode is not None and (provider!='xiaomi' or mode not in XIAOMI_MODES):
+        raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+    new_mode=mode if mode is not None else xiaomi_mode(config)
     if enabled and provider=='xai' and not (confirmed or config.get('piPaidApproved')):
         raise native_plugins.PluginError(tr('xAI requiere consentimiento explícito para utilizar una API externa de pago.'))
+    if enabled and provider=='xiaomi' and new_mode=='api' and not (confirmed or config.get('piPaidApproved')):
+        raise native_plugins.PluginError(tr('Xiaomi MiMo requiere consentimiento explícito para utilizar una API externa de pago.'))
     if provider=='nous' and not enabled:
         remove_nous(config)
         if settings_file:
             import nous_quota
             nous_quota.configure(settings_file,False)
             nous_quota.clear_oauth(settings_file)
-    if provider=='xai' and not enabled:
+    if provider in ('xai','xiaomi') and not enabled:
         record=config.get('piManagedModel')
-        if record:
-            original=read('settings.json');expected={'defaultProvider':'xai','defaultModel':record['model'].split('/',1)[1]}
+        if record and record.get('model','').startswith(provider+'/'):
+            original=read('settings.json');expected={'defaultProvider':provider,'defaultModel':record['model'].split('/',1)[1]}
             if all(original.get(key)==value for key,value in expected.items()):
                 updated=dict(original)
                 for key in expected:
@@ -305,35 +327,57 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None):
             # A changed native default belongs to the user; disabling only
             # retires our integration and does not block their own CLI choice.
             config.pop('piManagedModel',None)
+    if mode is not None:config['piXiaomiMode']=mode
     providers[provider]=enabled;config['piProviders']=providers
-    if provider=='xai':config['piPaidApproved']=enabled and (confirmed or config.get('piPaidApproved',False))
+    if provider=='xai' or (provider=='xiaomi' and new_mode=='api'):
+        config['piPaidApproved']=enabled and (confirmed or config.get('piPaidApproved',False))
     # A newly configured connection needs its own check, even if the CLI has
     # not changed. Native credentials remain exclusively in Pi.
     config.get('piProviderChecks',{}).pop(provider,None)
 
 
 def default_model(config,model):
-    if not provider_settings(config)['xai'] or not config.get('piPaidApproved') or not model.startswith('xai/'):
-        raise native_plugins.PluginError(tr('Activa xAI con consentimiento antes de elegir su modelo.'))
-    catalog=config.get('agentCatalogs',{}).get('pi',{})
-    if not any(row.get('id')==model for row in catalog.get('models',[])):
-        raise native_plugins.PluginError(tr('Consulta el catálogo de Pi antes de elegir ese modelo.'))
+    provider,_,name=model.partition('/')
+    if provider=='xai':
+        if not provider_settings(config)['xai'] or not config.get('piPaidApproved'):
+            raise native_plugins.PluginError(tr('Activa xAI con consentimiento antes de elegir su modelo.'))
+        catalog=config.get('agentCatalogs',{}).get('pi',{})
+        if not any(row.get('id')==model for row in catalog.get('models',[])):
+            raise native_plugins.PluginError(tr('Consulta el catálogo de Pi antes de elegir ese modelo.'))
+    elif provider=='xiaomi':
+        if not provider_settings(config)['xiaomi'] or (xiaomi_mode(config)=='api' and not config.get('piPaidApproved')):
+            raise native_plugins.PluginError(tr('Activa Xiaomi MiMo con consentimiento antes de elegir su modelo.'))
+        if name not in XIAOMI_MODELS:
+            raise native_plugins.PluginError(tr('Ese modelo de Xiaomi MiMo no está admitido.'))
+    else:
+        raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
     original=read('settings.json');record=config.get('piManagedModel')
-    if record and (original.get('defaultProvider')!='xai' or original.get('defaultModel')!=record['model'].split('/',1)[1]):
-        raise native_plugins.PluginError(tr('El predeterminado nativo cambió fuera del panel; se conserva.'))
+    if record:
+        managed,_,managed_name=record['model'].partition('/')
+        if original.get('defaultProvider')!=managed or original.get('defaultModel')!=managed_name:
+            raise native_plugins.PluginError(tr('El predeterminado nativo cambió fuera del panel; se conserva.'))
     previous=record['previous'] if record else {key:original[key] for key in ('defaultProvider','defaultModel') if key in original}
-    updated={**original,'defaultProvider':'xai','defaultModel':model.split('/',1)[1]}
+    updated={**original,'defaultProvider':provider,'defaultModel':name}
     write('settings.json',original,updated)
     config['piManagedModel']={'model':model,'previous':previous}
 
 
-def check_provider(binary,provider,settings_file=None):
-    if provider not in ('xai','nous'):raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+def check_provider(binary,provider,settings_file=None,config=None):
+    if provider not in PI_PROVIDERS:raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+    from datetime import datetime,timezone
+    if provider=='xiaomi':
+        present=xiaomi_auth_entry()
+        if xiaomi_mode(config or {})=='tokenplan':
+            detail=(tr('Modo tokenplan sin verificar: AI Team no conoce su URL ni comprueba la conexión remota.') if present
+                    else tr('Modo tokenplan sin verificar y sin entrada local xiaomi en Pi; completa la autenticación en su menú /login.'))
+        else:
+            detail=(tr('Entrada local xiaomi disponible para la API de pago https://api.xiaomimimo.com/v1; conexión remota pendiente.') if present
+                    else tr('Autenticación necesaria en el menú /login de Pi. No se copian claves ni cuentas.'))
+        return {'ready':present,'remoteVerified':False,'checkedAt':datetime.now(timezone.utc).isoformat(),'detail':detail}
     result=subprocess.run([binary,'auth','check','--provider',provider,'--json','--no-refresh'],cwd=Path.home(),
                           env={**os.environ,'PI_CODING_AGENT_DIR':str(home()),'PI_OFFLINE':'1'},capture_output=True,text=True,timeout=20)
     try:value=json.loads(result.stdout)
     except ValueError as error:raise native_plugins.PluginError(tr('Pi no devolvió el estado de autenticación esperado.')) from error
-    from datetime import datetime,timezone
     # No --credentials, no bearer/API-key printing, no automatic refresh.
     ready=result.returncode==0 and value.get('status')=='ready'
     if provider=='nous' and not ready and settings_file:
@@ -452,6 +496,11 @@ def probe_provider(binary,config,provider,model,settings_file):
         raise native_plugins.PluginError(tr('El proveedor/modelo no está habilitado.'))
     if provider=='xai' and (not config.get('piPaidApproved') or not any(row.get('id')==model for row in config.get('agentCatalogs',{}).get('pi',{}).get('models',[]))):
         raise native_plugins.PluginError(tr('Falta consentimiento o catálogo para probar ese modelo externo de pago.'))
+    if provider=='xiaomi':
+        if xiaomi_mode(config)!='api':
+            raise native_plugins.PluginError(tr('El modo tokenplan de Xiaomi MiMo está sin verificar; AI Team no inicia esa prueba.'))
+        if not config.get('piPaidApproved') or model.partition('/')[2] not in XIAOMI_MODELS:
+            raise native_plugins.PluginError(tr('Falta consentimiento o modelo admitido para probar ese modelo externo de pago.'))
     if provider=='nous':nous_model_allowed(config,model,settings_file=settings_file)
     args=[binary,'--print','--mode','json','--no-session','--offline','--no-tools','--no-extensions',
           '--no-mcp','--no-context-files','--no-skills','--no-prompt-templates','--no-themes','--no-approve',
