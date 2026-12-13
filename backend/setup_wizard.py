@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import unicodedata
@@ -137,6 +138,40 @@ def missing_agents(snapshot: dict, requested=None) -> list[dict]:
     return rows
 
 
+def _effective_installed_agents(answers: dict, snapshot: dict) -> set[str]:
+    current_agents = _current_agents(snapshot)
+    wanted_agents = answers.get('agents')
+    final_agents = (
+        {a for a in wanted_agents if a in current_agents or _is_installed(snapshot, a)}
+        if wanted_agents is not None else current_agents
+    )
+    return {a for a in final_agents if _is_installed(snapshot, a)}
+
+
+def _skipped_goal_enables(answers: dict, snapshot: dict) -> list[str]:
+    wanted_goals = answers.get('goals')
+    if not wanted_goals or _effective_installed_agents(answers, snapshot):
+        return []
+    current_goals = _current_goals(snapshot)
+    wanted_set = set(wanted_goals)
+    return [goal for goal in GOAL_IDS if goal in wanted_set and not current_goals.get(goal, False)]
+
+
+def _format_cmd(argv: list[str]) -> str:
+    return shlex.join(['python3', 'backend/harness.py', *argv])
+
+
+def _writes_profiles_or_components(steps: list[list[str]]) -> bool:
+    return any(cmd[0] == 'set-agents' or cmd[0].endswith('-all') for cmd in steps)
+
+
+def _print_profile_notice(out) -> None:
+    print(
+        tr('Aviso: activar objetivos o seleccionar perfiles puede instalar componentes necesarios y escribir la configuración nativa en los perfiles seleccionados.'),
+        file=out,
+    )
+
+
 def plan_steps(answers: dict, snapshot: dict, host) -> list[list[str]]:
     """Pure planner: emits only harness.py subcommands that change state."""
     steps: list[list[str]] = []
@@ -170,10 +205,11 @@ def plan_steps(answers: dict, snapshot: dict, host) -> list[list[str]]:
     wanted_goals = answers.get('goals')
     if wanted_goals is not None:
         wanted_set = set(wanted_goals)
-        first_selection = not current_agents and bool(final_agents) and not any(current_goals.values())
+        has_effective_agent = any(_is_installed(snapshot, a) for a in final_agents)
+        first_selection = not current_agents and has_effective_agent and not any(current_goals.values())
         for goal in GOAL_IDS:
             want_on, cur_on = goal in wanted_set, current_goals.get(goal, False)
-            if want_on and not cur_on:
+            if want_on and not cur_on and has_effective_agent:
                 steps.append([f'{goal}-all', 'enable'])
             elif not want_on and (cur_on or first_selection):
                 steps.append([f'{goal}-all', 'disable'])
@@ -336,9 +372,17 @@ def _print_footer(host_name: str, snapshot: dict, out) -> None:
         print(tr('Sin panel gráfico detectado: abre tus CLI desde la terminal; los cambios se aplican en sesiones nuevas.'), file=out)
 
 
-def _prompt(prompt_text: str, parser_fn, out):
+def _read_input(prompt_text: str, in_stream, out) -> str:
+    print(prompt_text, end='', file=out, flush=True)
+    line = in_stream.readline()
+    if line == '':
+        raise EOFError
+    return line.rstrip('\r\n')
+
+
+def _prompt(prompt_text: str, parser_fn, in_stream, out):
     while True:
-        raw = input(prompt_text).strip()
+        raw = _read_input(prompt_text, in_stream, out).strip()
         if not raw:
             return None
         try:
@@ -354,7 +398,7 @@ def _parse_choice(value: str, choices: tuple[str, ...], *, lower: bool = True) -
     raise ValueError(tr('Opción inválida: {choice} (elige entre {value2})', choice=repr(cleaned), value2=', '.join(choices)))
 
 
-def _ask_interactive(snapshot: dict, host_name: str, out) -> dict:
+def _ask_interactive(snapshot: dict, host_name: str, in_stream, out) -> dict:
     answers = {}
     print(tr('Estado actual:'), file=out)
     for row in _format_agent_rows(snapshot):
@@ -363,7 +407,7 @@ def _ask_interactive(snapshot: dict, host_name: str, out) -> dict:
 
     num = 1
     cur_agents = [a for a in AGENT_IDS if a in _current_agents(snapshot)]
-    chosen = _prompt(str(tr('{num}. Agentes (coma o none) [actual: {actual}]: ', num=num, actual=','.join(cur_agents) or 'none')), parse_agents, out)
+    chosen = _prompt(str(tr('{num}. Agentes (coma o none) [actual: {actual}]: ', num=num, actual=','.join(cur_agents) or 'none')), parse_agents, in_stream, out)
     if chosen is not None:
         answers['agents'] = chosen
     num += 1
@@ -372,7 +416,7 @@ def _ask_interactive(snapshot: dict, host_name: str, out) -> dict:
     if candidates:
         cur_default = snapshot.get('launcher', {}).get('defaultAgent', '') or 'none'
         val = _prompt(str(tr('{num}. Agente predeterminado (ID o none) [actual: {actual}]: ', num=num, actual=cur_default)),
-                      lambda raw: _parse_choice(raw, ('none', *AGENT_IDS), lower=False), out)
+                      lambda raw: _parse_choice(raw, ('none', *AGENT_IDS), lower=False), in_stream, out)
         if val is not None:
             answers['default'] = val
         num += 1
@@ -393,19 +437,21 @@ def _ask_interactive(snapshot: dict, host_name: str, out) -> dict:
         menu_on = bool(snapshot.get('launcher', {}).get('menu', {}).get('enabled', False))
         questions.append(('launcher_menu', tr('{num}. Accesos en el menú (on/off) [actual: {actual}]: ', num=num + 6, actual='on' if menu_on else 'off'), parse_on_off))
     for key, prompt_text, parser_fn in questions:
-        val = _prompt(str(prompt_text), parser_fn, out)
+        val = _prompt(str(prompt_text), parser_fn, in_stream, out)
         if val is not None:
             answers[key] = val
     return answers
 
 
-def _emit_json(out, *, ok: bool, dry_run: bool, steps: list[dict], missing: list[dict], err: str = '') -> None:
+def _emit_json(out, *, ok: bool, dry_run: bool, steps: list[dict], missing: list[dict], err: str = '', warnings: list[str] | None = None) -> None:
     payload = {
         'ok': ok,
         'dryRun': dry_run,
         'steps': [{'argv': s['argv'], 'ok': s['ok'], 'message': s['message'], 'error': s['error']} for s in steps],
         'missing': missing,
     }
+    if warnings:
+        payload['warnings'] = list(warnings)
     if err:
         payload['error'] = err
     print(json.dumps(payload, ensure_ascii=False), file=out)
@@ -431,10 +477,16 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
 
     answers = _answers_from_args(args)
     has_flags = bool(answers)
-    is_tty = bool(getattr(in_stream, 'isatty', lambda: False)() and getattr(out_stream, 'isatty', lambda: False)())
+    ui_stream = err_stream if args.as_json else out_stream
+    in_tty = bool(getattr(in_stream, 'isatty', lambda: False)())
+    ui_tty = bool(getattr(ui_stream, 'isatty', lambda: False)())
+    is_tty = in_tty and ui_tty
 
     if not has_flags and not args.dry_run and not is_tty:
         return _fail(out_stream, err_stream, args.as_json, str(tr('Sin terminal interactiva: usa flags o --dry-run.')), 2)
+    if not has_flags and args.yes and not args.dry_run:
+        return _fail(out_stream, err_stream, args.as_json,
+                     str(tr('--yes requiere al menos un flag de configuración; para el modo interactivo ejecuta setup sin --yes.')), 2)
     if has_flags and not args.dry_run and not args.yes:
         return _fail(out_stream, err_stream, args.as_json, str(tr('Añade --yes para aplicar los cambios o usa --dry-run para ver los comandos.')), 2)
 
@@ -445,59 +497,87 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
 
     snapshot = status_result['data']
     host_name = _host_name(snapshot.get('host', 'none'))
-    interactive = not has_flags and not args.dry_run and is_tty
+    interactive = not has_flags and is_tty
 
     if interactive:
         try:
-            answers = _ask_interactive(snapshot, host_name, out_stream)
+            answers = _ask_interactive(snapshot, host_name, in_stream, ui_stream)
         except (EOFError, KeyboardInterrupt):
-            print(tr('Cancelado; no se cambió nada.'), file=out_stream)
+            print(tr('Cancelado; no se cambió nada.'), file=ui_stream)
+            if args.as_json:
+                _emit_json(out_stream, ok=True, dry_run=args.dry_run, steps=[], missing=missing_agents(snapshot))
             return 0
 
     steps = plan_steps(answers, snapshot, host_name)
     missing = missing_agents(snapshot, answers.get('agents'))
+    skipped_goals = _skipped_goal_enables(answers, snapshot)
+    needs_profile_notice = _writes_profiles_or_components(steps)
+    warnings: list[str] = []
+
+    if skipped_goals:
+        warning = str(tr('Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos ({objetivos}).',
+                         objetivos=', '.join(skipped_goals)))
+        warnings.append(warning)
+        print(warning, file=ui_stream)
 
     if args.dry_run:
         if args.as_json:
+            if needs_profile_notice:
+                _print_profile_notice(err_stream)
             dry_steps = [{'argv': cmd, 'ok': True, 'message': str(tr('Simulación; no ejecutado.')), 'error': ''} for cmd in steps]
-            _emit_json(out_stream, ok=True, dry_run=True, steps=dry_steps, missing=missing)
+            _emit_json(out_stream, ok=True, dry_run=True, steps=dry_steps, missing=missing, warnings=warnings)
             return 0
-        _print_missing(missing, out_stream)
+        if interactive:
+            seen_missing = {item['id'] for item in missing_agents(snapshot)}
+            _print_missing([item for item in missing if item['id'] not in seen_missing], out_stream)
+        else:
+            _print_missing(missing, out_stream)
         if not steps:
             print(tr('No hay cambios que aplicar.'), file=out_stream)
         else:
             print(tr('Comandos que se ejecutarán:'), file=out_stream)
             for cmd in steps:
-                print('  python3 backend/harness.py ' + ' '.join(cmd), file=out_stream)
+                print('  ' + _format_cmd(cmd), file=out_stream)
+            if needs_profile_notice:
+                _print_profile_notice(out_stream)
         _print_footer(host_name, snapshot, out_stream)
         return 0
 
     if interactive:
         if not steps:
-            print(tr('No hay cambios que aplicar.'), file=out_stream)
-            _print_footer(host_name, snapshot, out_stream)
+            print(tr('No hay cambios que aplicar.'), file=ui_stream)
+            if args.as_json:
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
+            else:
+                _print_footer(host_name, snapshot, out_stream)
             return 0
-        print(tr('Comandos que se ejecutarán:'), file=out_stream)
+        print(tr('Comandos que se ejecutarán:'), file=ui_stream)
         for cmd in steps:
-            print('  python3 backend/harness.py ' + ' '.join(cmd), file=out_stream)
-        if any(cmd[0] == 'set-agents' or cmd[0].endswith('-all') for cmd in steps):
-            print(tr('Aviso: estos comandos escriben la configuración nativa en los perfiles seleccionados.'), file=out_stream)
+            print('  ' + _format_cmd(cmd), file=ui_stream)
+        if needs_profile_notice:
+            _print_profile_notice(ui_stream)
         try:
-            confirm = input(str(tr('¿Aplicar estos cambios? [s/N]: '))).strip().lower()
+            confirm = _read_input(str(tr('¿Aplicar estos cambios? [s/N]: ')), in_stream, ui_stream).strip().lower()
         except (EOFError, KeyboardInterrupt):
-            print(tr('Cancelado; no se cambió nada.'), file=out_stream)
+            print(tr('Cancelado; no se cambió nada.'), file=ui_stream)
+            if args.as_json:
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
             return 0
         plain_confirm = ''.join(ch for ch in unicodedata.normalize('NFD', confirm) if unicodedata.category(ch) != 'Mn')
         if plain_confirm not in ('s', 'si', 'y', 'yes'):
-            print(tr('Cancelado; no se cambió nada.'), file=out_stream)
+            print(tr('Cancelado; no se cambió nada.'), file=ui_stream)
+            if args.as_json:
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
             return 0
+    elif needs_profile_notice:
+        _print_profile_notice(ui_stream)
 
     results = execute_steps(steps, runner=runner)
     all_ok = all(item['ok'] for item in results)
     final_snapshot = next((item['data'] for item in reversed(results) if item['ok'] and isinstance(item.get('data'), dict)), snapshot)
 
     if args.as_json:
-        _emit_json(out_stream, ok=all_ok, dry_run=False, steps=results, missing=missing)
+        _emit_json(out_stream, ok=all_ok, dry_run=False, steps=results, missing=missing, warnings=warnings)
         return 0 if all_ok else 1
 
     _print_missing(missing, out_stream)
@@ -509,12 +589,12 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
     if not results:
         print(tr('No hay cambios que aplicar.'), file=out_stream)
     for item in results:
-        cmd_text = ' '.join(item['argv'])
+        cmd_text = shlex.join(item['argv'])
         if item['ok']:
             print(f"✓ {cmd_text}: {item['message']}", file=out_stream)
         else:
             print(f"✗ {cmd_text}: {item['error']}", file=out_stream)
-            print(tr('Reintentar: {comando}', comando='python3 backend/harness.py ' + cmd_text), file=out_stream)
+            print(tr('Reintentar: {comando}', comando=_format_cmd(item['argv'])), file=out_stream)
 
     print(tr('Resumen por perfil:'), file=out_stream)
     for row in _format_agent_rows(final_snapshot):

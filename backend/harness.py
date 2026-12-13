@@ -1115,6 +1115,7 @@ def _main(argv=None):
     pi_model.add_argument('model')
     language_parser = commands.add_parser('set-language', help=tr('Guardar el idioma del panel'))
     language_parser.add_argument('language', choices=('system', 'es', 'en'))
+    commands.add_parser('setup', help=tr('Asistente de configuración por terminal de AI Team'))
     args = parser.parse_args(argv)
     if args.command in ('context-checkpoint', 'context-brief', 'context-precompact'):
         import context_state

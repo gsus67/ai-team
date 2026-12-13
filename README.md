@@ -36,7 +36,7 @@ swayshellctl module install /tmp/ai-team --enable --yes
 
 ## Terminal setup (no panel)
 
-On Linux without a supported desktop bar (or WSL2), configure AI Team from the terminal without adding another agent or service:
+On Linux without a supported desktop bar, configure AI Team from the terminal without adding another agent or service:
 
 ```sh
 python3 backend/harness.py setup
