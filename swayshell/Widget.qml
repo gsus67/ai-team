@@ -12,6 +12,7 @@ BarModule {
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.RightButton
+    cursorShape: Qt.PointingHandCursor
     onClicked: AiTeamBackend.run(["launch-default"])
   }
 
