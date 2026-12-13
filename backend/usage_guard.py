@@ -14,8 +14,13 @@ import time
 from host_shell import detect, usage_collector
 
 CACHE_SECONDS = 60
-USAGE_GUARD_MESSAGE = ('AI Team: {label} va por el {used} % y tu límite es {limit} %. Para ya y no delegues trabajo nuevo a obreros ni subagentes. '
-           'Deja el relevo con `/usr/bin/python3 backend/context_state.py checkpoint` (comprueba status=saved) o, si no hay política de contexto, con memory_save (kind handoff).')
+USAGE_GUARD_MESSAGE = (
+    'AI Team: cuota de la cuenta, no contexto de la sesión: {label} va por el {used} % y tu límite es {limit} %. '
+    'No delegues trabajo nuevo a obreros ni subagentes; '
+    'si eres obrero, termina el paso en curso y devuelve tu informe (status, references, tests, error, pending) sin abandonar; '
+    'si diriges tú, para y deja el relevo con `/usr/bin/python3 backend/context_state.py checkpoint` (comprueba status=saved) '
+    'o, sin política de contexto, con memory_save (kind handoff).'
+)
 UNKNOWN_MESSAGE = 'AI Team: cuota desconocida, sin margen asumido: no delegar trabajo nuevo hasta conocerla.'
 
 

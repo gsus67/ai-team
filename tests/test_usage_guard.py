@@ -90,14 +90,21 @@ class GuardScriptTests(unittest.TestCase):
     def test_message_orders_stopping_and_a_detailed_handoff(self):
         self.usage(session=0.93)
         text = self.context(self.run_guard())
-        for wanted in ('Session (5-hour)', '93', 'Para ya', 'memory_save', 'handoff'):
+        for wanted in ('Session (5-hour)', '93', 'para y deja el relevo', 'memory_save', 'handoff'):
             self.assertIn(wanted, text)
 
     def test_threshold_forbids_delegation_and_asks_for_a_checked_checkpoint(self):
         self.usage(session=0.95)
         text = self.context(self.run_guard())
-        for wanted in ('no delegues', 'context_state.py checkpoint', 'status=saved'):
+        for wanted in ('No delegues', 'context_state.py checkpoint', 'status=saved'):
             self.assertIn(wanted, text)
+
+    def test_message_distinguishes_account_quota_and_guides_worker_and_leader(self):
+        self.usage(session=0.95)
+        text = self.context(self.run_guard())
+        for wanted in ('cuota de la cuenta', 'obrero', 'informe', 'checkpoint', 'status=saved'):
+            self.assertIn(wanted, text)
+        self.assertNotIn('{', text)
 
     def test_unknown_quota_is_explicit_once_per_prompt_and_exits_zero(self):
         cases = {'tool falla': "#!/bin/sh\nexit 3\n", 'json roto': "#!/bin/sh\necho nope\n", 'sin limites': "#!/bin/sh\necho '{}'\n",
