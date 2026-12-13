@@ -443,13 +443,15 @@ def _ask_interactive(snapshot: dict, host_name: str, in_stream, out) -> dict:
     return answers
 
 
-def _emit_json(out, *, ok: bool, dry_run: bool, steps: list[dict], missing: list[dict], err: str = '') -> None:
+def _emit_json(out, *, ok: bool, dry_run: bool, steps: list[dict], missing: list[dict], err: str = '', warnings: list[str] | None = None) -> None:
     payload = {
         'ok': ok,
         'dryRun': dry_run,
         'steps': [{'argv': s['argv'], 'ok': s['ok'], 'message': s['message'], 'error': s['error']} for s in steps],
         'missing': missing,
     }
+    if warnings:
+        payload['warnings'] = list(warnings)
     if err:
         payload['error'] = err
     print(json.dumps(payload, ensure_ascii=False), file=out)
@@ -477,9 +479,8 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
     has_flags = bool(answers)
     ui_stream = err_stream if args.as_json else out_stream
     in_tty = bool(getattr(in_stream, 'isatty', lambda: False)())
-    out_tty = bool(getattr(out_stream, 'isatty', lambda: False)())
-    err_tty = bool(getattr(err_stream, 'isatty', lambda: False)())
-    is_tty = in_tty and (err_tty or out_tty if args.as_json else out_tty)
+    ui_tty = bool(getattr(ui_stream, 'isatty', lambda: False)())
+    is_tty = in_tty and ui_tty
 
     if not has_flags and not args.dry_run and not is_tty:
         return _fail(out_stream, err_stream, args.as_json, str(tr('Sin terminal interactiva: usa flags o --dry-run.')), 2)
@@ -511,17 +512,20 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
     missing = missing_agents(snapshot, answers.get('agents'))
     skipped_goals = _skipped_goal_enables(answers, snapshot)
     needs_profile_notice = _writes_profiles_or_components(steps)
+    warnings: list[str] = []
 
     if skipped_goals:
-        print(tr('Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos ({objetivos}).',
-                 objetivos=', '.join(skipped_goals)), file=ui_stream)
+        warning = str(tr('Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos ({objetivos}).',
+                         objetivos=', '.join(skipped_goals)))
+        warnings.append(warning)
+        print(warning, file=ui_stream)
 
     if args.dry_run:
         if args.as_json:
             if needs_profile_notice:
                 _print_profile_notice(err_stream)
             dry_steps = [{'argv': cmd, 'ok': True, 'message': str(tr('Simulación; no ejecutado.')), 'error': ''} for cmd in steps]
-            _emit_json(out_stream, ok=True, dry_run=True, steps=dry_steps, missing=missing)
+            _emit_json(out_stream, ok=True, dry_run=True, steps=dry_steps, missing=missing, warnings=warnings)
             return 0
         if interactive:
             seen_missing = {item['id'] for item in missing_agents(snapshot)}
@@ -543,7 +547,7 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
         if not steps:
             print(tr('No hay cambios que aplicar.'), file=ui_stream)
             if args.as_json:
-                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing)
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
             else:
                 _print_footer(host_name, snapshot, out_stream)
             return 0
@@ -557,13 +561,13 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
         except (EOFError, KeyboardInterrupt):
             print(tr('Cancelado; no se cambió nada.'), file=ui_stream)
             if args.as_json:
-                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing)
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
             return 0
         plain_confirm = ''.join(ch for ch in unicodedata.normalize('NFD', confirm) if unicodedata.category(ch) != 'Mn')
         if plain_confirm not in ('s', 'si', 'y', 'yes'):
             print(tr('Cancelado; no se cambió nada.'), file=ui_stream)
             if args.as_json:
-                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing)
+                _emit_json(out_stream, ok=True, dry_run=False, steps=[], missing=missing, warnings=warnings)
             return 0
     elif needs_profile_notice:
         _print_profile_notice(ui_stream)
@@ -573,7 +577,7 @@ def main(argv=None, *, runner=None, stdin=None, stdout=None, stderr=None) -> int
     final_snapshot = next((item['data'] for item in reversed(results) if item['ok'] and isinstance(item.get('data'), dict)), snapshot)
 
     if args.as_json:
-        _emit_json(out_stream, ok=all_ok, dry_run=False, steps=results, missing=missing)
+        _emit_json(out_stream, ok=all_ok, dry_run=False, steps=results, missing=missing, warnings=warnings)
         return 0 if all_ok else 1
 
     _print_missing(missing, out_stream)

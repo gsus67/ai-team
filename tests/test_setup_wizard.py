@@ -312,6 +312,23 @@ class SetupWizardGuardAndModeTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIn('--dry-run', err.getvalue())
 
+    def test_non_tty_yes_without_flags_exits_2_with_exact_message(self):
+        import setup_wizard
+
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command)
+            return _completed('{}')
+
+        out = io.StringIO()
+        err = io.StringIO()
+        code = setup_wizard.main(['--yes'], runner=fake_runner, stdin=io.StringIO(), stdout=out, stderr=err)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(out.getvalue(), '')
+        self.assertEqual(err.getvalue().strip(), 'Sin terminal interactiva: usa flags o --dry-run.')
+
     def test_non_tty_flags_without_yes_exits_2_without_writing(self):
         import setup_wizard
 
@@ -487,6 +504,54 @@ class SetupWizardGuardAndModeTests(unittest.TestCase):
         payload = json.loads(json_out.getvalue())
         self.assertEqual(payload['steps'], [])
         self.assertIn('superpowers', json_err.getvalue())
+
+    def test_skipped_goals_warning_included_in_json_output(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[{'id': 'codex', 'name': 'Codex', 'installation': 'missing', 'enabled': False, 'setupState': 'disabled'}],
+        )
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        yes_out = io.StringIO()
+        yes_err = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'codex', '--goals', 'superpowers,memory', '--yes', '--json'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=yes_out,
+            stderr=yes_err,
+        )
+        expected = 'Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos (superpowers, memory).'
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+        yes_payload = json.loads(yes_out.getvalue())
+        self.assertTrue(yes_payload['ok'])
+        self.assertFalse(yes_payload['dryRun'])
+        self.assertEqual(yes_payload['steps'], [])
+        self.assertEqual(yes_payload['warnings'], [expected])
+        self.assertIn(expected, yes_err.getvalue())
+
+        dry_out = io.StringIO()
+        dry_err = io.StringIO()
+        code = setup_wizard.main(
+            ['--agents', 'codex', '--goals', 'superpowers', '--dry-run', '--json'],
+            runner=fake_runner,
+            stdin=io.StringIO(),
+            stdout=dry_out,
+            stderr=dry_err,
+        )
+        expected_dry = 'Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos (superpowers).'
+        self.assertEqual(code, 0)
+        dry_payload = json.loads(dry_out.getvalue())
+        self.assertTrue(dry_payload['ok'])
+        self.assertTrue(dry_payload['dryRun'])
+        self.assertEqual(dry_payload['warnings'], [expected_dry])
+        self.assertIn(expected_dry, dry_err.getvalue())
 
     def test_profile_and_component_warning_shown_in_dry_run_yes_and_json_stderr(self):
         import setup_wizard
@@ -747,6 +812,71 @@ class SetupWizardInteractiveTests(unittest.TestCase):
         self.assertTrue(cancel_payload['ok'])
         self.assertEqual(cancel_payload['steps'], [])
         self.assertIn('Cancelado; no se cambió nada.', cancel_err.getvalue())
+
+    def test_json_requires_stderr_tty_for_interactive_mode(self):
+        import setup_wizard
+
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed('{}')
+
+        out = _FakeTty()
+        err = io.StringIO()
+        code = setup_wizard.main(['--json'], runner=fake_runner, stdin=_FakeTty(), stdout=out, stderr=err)
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertEqual(err.getvalue(), '')
+        payload = json.loads(out.getvalue())
+        self.assertFalse(payload['ok'])
+        self.assertEqual(payload['steps'], [])
+        self.assertEqual(payload['error'], 'Sin terminal interactiva: usa flags o --dry-run.')
+
+    def test_interactive_warns_when_goals_skipped_without_installed_agents(self):
+        import setup_wizard
+
+        snap = _snapshot(
+            agents=[{'id': 'codex', 'name': 'Codex', 'installation': 'missing', 'enabled': False, 'setupState': 'disabled'}],
+            host='none',
+        )
+        calls = []
+
+        def fake_runner(command):
+            calls.append(command[2:])
+            return _completed(json.dumps({'ok': True, 'data': snap, 'message': ''}))
+
+        expected = 'Aviso: no queda ningún agente instalado seleccionado; se omite activar objetivos (superpowers, memory).'
+        out = _FakeTty()
+        code = setup_wizard.main(
+            [],
+            runner=fake_runner,
+            stdin=_FakeTty('codex\nsuperpowers,memory\n\n\n\n\n\n'),
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status']])
+        self.assertIn(expected, out.getvalue())
+        self.assertIn('No hay cambios que aplicar.', out.getvalue())
+        self.assertNotIn('superpowers-all', out.getvalue())
+
+        json_out = io.StringIO()
+        json_err = _FakeTty()
+        code = setup_wizard.main(
+            ['--json'],
+            runner=fake_runner,
+            stdin=_FakeTty('codex\nsuperpowers,memory\n\n\n\n\n\n'),
+            stdout=json_out,
+            stderr=json_err,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [['status'], ['status']])
+        payload = json.loads(json_out.getvalue())
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['steps'], [])
+        self.assertEqual(payload['warnings'], [expected])
+        self.assertIn(expected, json_err.getvalue())
 
 
 class SetupWizardIntegrationTests(unittest.TestCase):
