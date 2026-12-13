@@ -290,10 +290,12 @@ class XiaomiProviderTests(unittest.TestCase):
         self.assertEqual(result['detail'],str(pi.tr('Entrada local xiaomi disponible para la API de pago https://api.xiaomimimo.com/v1; conexión remota pendiente.')))
         (pi.home()/'auth.json').write_text(json.dumps({'xai':{'apiKey':'synthetic-other'}}))
         self.assertFalse(pi.check_provider('/native/pi','xiaomi')['ready'])
-        (pi.home()/'auth.json').write_text(secret)
+        (pi.home()/'auth.json').write_text(json.dumps({'xiaomi-token-plan-sgp':{'type':'oauth','access':'synthetic-secret-never-retain'}}))
         tokenplan=pi.check_provider('/native/pi','xiaomi',config={'piXiaomiMode':'tokenplan'})
         self.assertTrue(tokenplan['ready']);self.assertNotIn('synthetic-secret',json.dumps(tokenplan))
-        self.assertEqual(tokenplan['detail'],str(pi.tr('Modo tokenplan sin verificar: AI Team no conoce su URL ni comprueba la conexión remota.')))
+        self.assertEqual(tokenplan['detail'],str(pi.tr('Entrada local {entrada} disponible para el Token Plan de Xiaomi MiMo en {url}; conexión remota pendiente.',
+                                                      entrada='xiaomi-token-plan-sgp',url='https://token-plan-sgp.xiaomimimo.com/v1')))
+        self.assertFalse(pi.check_provider('/native/pi','xiaomi',config={'piXiaomiMode':'tokenplan','piXiaomiRegion':'ams'})['ready'])
         (pi.home()/'auth.json').unlink()
         self.assertFalse(pi.check_provider('/native/pi','xiaomi')['ready'])
 
@@ -312,7 +314,36 @@ class XiaomiProviderTests(unittest.TestCase):
         tokenplan={'piProviders':{},'piXiaomiMode':'tokenplan'}
         pi.provider_choice(tokenplan,'xiaomi',True)
         pi.default_model(tokenplan,'xiaomi/mimo-v2.6-pro-ultraspeed')
-        self.assertEqual(pi.read('settings.json')['defaultModel'],'mimo-v2.6-pro-ultraspeed')
+        self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi-token-plan-sgp','defaultModel':'mimo-v2.6-pro-ultraspeed'})
+
+    def test_tokenplan_region_needs_no_payment_and_uses_its_own_provider(self):
+        original={'defaultProvider':'local','defaultModel':'native'}
+        (pi.home()/'settings.json').write_text(json.dumps(original))
+        config={'piProviders':{},'piXiaomiMode':'tokenplan','piXiaomiRegion':'ams'}
+        pi.provider_choice(config,'xiaomi',True)
+        self.assertTrue(config['piProviders']['xiaomi']);self.assertNotIn('piPaidApproved',config)
+        pi.default_model(config,'xiaomi/mimo-v2.6-pro')
+        self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi-token-plan-ams','defaultModel':'mimo-v2.6-pro'})
+        self.assertEqual(config['piManagedModel']['model'],'xiaomi/mimo-v2.6-pro')
+        pi.provider_choice(config,'xiaomi',True,mode='tokenplan',region='cn')
+        self.assertEqual(config['piXiaomiRegion'],'cn')
+        self.assertEqual(pi.read('settings.json')['defaultProvider'],'xiaomi-token-plan-cn')
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(pi.read('settings.json'),original);self.assertNotIn('piManagedModel',config)
+        self.assertNotIn('piPaidApproved',config)
+
+    def test_invalid_xiaomi_region_is_rejected(self):
+        config={'piProviders':{},'piXiaomiMode':'tokenplan'}
+        for region in ('us','SGP','', 'cn-east',1):
+            with self.subTest(region=region),self.assertRaises(native_plugins.PluginError):
+                pi.provider_choice(config,'xiaomi',True,region=region)
+        self.assertNotIn('xiaomi',config['piProviders'])
+        for value in ('us','SGP','',1,()):
+            with self.subTest(value=value),self.assertRaises(native_plugins.PluginError):
+                pi.provider_settings({'piXiaomiRegion':value})
+        self.assertTrue(pi.provider_settings({'piProviders':{'xiaomi':True},'piXiaomiMode':'tokenplan','piXiaomiRegion':'cn'})['xiaomi'])
+        with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            harness.main(['pi-provider','xiaomi','true','--region','us'])
 
     def test_xiaomi_probe_requires_api_mode_and_paid_consent(self):
         config={'piProviders':{'xiaomi':True},'piXiaomiMode':'tokenplan'}

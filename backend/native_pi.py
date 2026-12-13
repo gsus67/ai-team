@@ -18,6 +18,9 @@ PI_PROVIDERS=('xai','nous','xiaomi')
 PAID_PROVIDERS=('xai','xiaomi')
 XIAOMI_MODELS=('mimo-v2.6-pro','mimo-v2.6-flash','mimo-v2.6-pro-ultraspeed')
 XIAOMI_MODES=('api','tokenplan')
+XIAOMI_REGIONS=('sgp','ams','cn')
+XIAOMI_TOKEN_PLAN_PROVIDER='xiaomi-token-plan-'
+XIAOMI_TOKEN_PLAN_URL='https://token-plan-{region}.xiaomimimo.com/v1'
 
 
 def home():
@@ -247,7 +250,8 @@ def provider_settings(config):
     if (not isinstance(providers,dict) or set(providers)-set(PI_PROVIDERS)
             or any(type(value) is not bool for value in providers.values())
             or not valid_paid(config.get('piPaidApproved',False))
-            or config.get('piXiaomiMode','api') not in XIAOMI_MODES):
+            or config.get('piXiaomiMode','api') not in XIAOMI_MODES
+            or config.get('piXiaomiRegion','sgp') not in XIAOMI_REGIONS):
         raise native_plugins.PluginError(tr('Las preferencias de proveedores Pi no son válidas; se conservan.'))
     checks=config.get('piProviderChecks',{})
     if (not isinstance(checks,dict) or set(checks)-set(PI_PROVIDERS) or any(not isinstance(row,dict)
@@ -291,6 +295,16 @@ def xiaomi_mode(config):
     return config.get('piXiaomiMode','api')
 
 
+def xiaomi_region(config):
+    region=config.get('piXiaomiRegion','sgp')
+    return region if region in XIAOMI_REGIONS else 'sgp'
+
+
+def provider_name(provider,config):
+    # The token plan is a real Pi provider per region; the paid API is `xiaomi`.
+    return XIAOMI_TOKEN_PLAN_PROVIDER+xiaomi_region(config) if provider=='xiaomi' and xiaomi_mode(config)=='tokenplan' else provider
+
+
 def valid_paid(value):
     # The legacy boolean approved xAI only, its historical provider.
     return type(value) is bool or (type(value) is dict and not set(value)-set(PAID_PROVIDERS)
@@ -308,20 +322,32 @@ def set_paid(config,provider,value):
     flags=paid_flags(config);flags[provider]=bool(value);config['piPaidApproved']=flags
 
 
-def xiaomi_auth_entry():
+def xiaomi_auth_entry(entry):
     # Only entry presence is checked; the credential value is never returned,
     # stored, printed or compared.
-    try:return 'xiaomi' in read('auth.json')
+    try:return entry in read('auth.json')
     except (OSError,ValueError,native_plugins.PluginError):return False
 
 
-def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,mode=None):
+def retarget_default(config,previous,current):
+    # A managed native default must follow the provider name that Pi resolves.
+    record=config.get('piManagedModel')
+    if not record or previous==current or not record.get('model','').startswith('xiaomi/'):return
+    original=read('settings.json');name=record['model'].split('/',1)[1]
+    if original.get('defaultProvider')==previous and original.get('defaultModel')==name:
+        write('settings.json',original,{**original,'defaultProvider':current})
+
+
+def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,mode=None,region=None):
     providers=provider_settings(config)
     if provider not in providers or type(enabled) is not bool:
         raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
     if mode is not None and (provider!='xiaomi' or mode not in XIAOMI_MODES):
         raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
+    if region is not None and (provider!='xiaomi' or region not in XIAOMI_REGIONS):
+        raise native_plugins.PluginError(tr('La región del Token Plan de Xiaomi MiMo no es válida.'))
     new_mode=mode if mode is not None else xiaomi_mode(config)
+    previous_name=provider_name(provider,config)
     approved=paid_flags(config)
     if enabled and provider=='xai' and not (confirmed or approved['xai']):
         raise native_plugins.PluginError(tr('xAI requiere consentimiento explícito para utilizar una API externa de pago.'))
@@ -336,7 +362,7 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
     if provider in ('xai','xiaomi') and not enabled:
         record=config.get('piManagedModel')
         if record and record.get('model','').startswith(provider+'/'):
-            original=read('settings.json');expected={'defaultProvider':provider,'defaultModel':record['model'].split('/',1)[1]}
+            original=read('settings.json');expected={'defaultProvider':previous_name,'defaultModel':record['model'].split('/',1)[1]}
             if all(original.get(key)==value for key,value in expected.items()):
                 updated=dict(original)
                 for key in expected:
@@ -347,6 +373,8 @@ def provider_choice(config,provider,enabled,confirmed=False,settings_file=None,m
             # retires our integration and does not block their own CLI choice.
             config.pop('piManagedModel',None)
     if mode is not None:config['piXiaomiMode']=mode
+    if region is not None:config['piXiaomiRegion']=region
+    retarget_default(config,previous_name,provider_name(provider,config))
     providers[provider]=enabled;config['piProviders']=providers
     if provider=='xai' or (provider=='xiaomi' and new_mode=='api'):
         set_paid(config,provider,enabled and (confirmed or approved[provider]))
@@ -375,10 +403,10 @@ def default_model(config,model):
     original=read('settings.json');record=config.get('piManagedModel')
     if record:
         managed,_,managed_name=record['model'].partition('/')
-        if original.get('defaultProvider')!=managed or original.get('defaultModel')!=managed_name:
+        if original.get('defaultProvider')!=provider_name(managed,config) or original.get('defaultModel')!=managed_name:
             raise native_plugins.PluginError(tr('El predeterminado nativo cambió fuera del panel; se conserva.'))
     previous=record['previous'] if record else {key:original[key] for key in ('defaultProvider','defaultModel') if key in original}
-    updated={**original,'defaultProvider':provider,'defaultModel':name}
+    updated={**original,'defaultProvider':provider_name(provider,config),'defaultModel':name}
     write('settings.json',original,updated)
     config['piManagedModel']={'model':model,'previous':previous}
 
@@ -387,10 +415,14 @@ def check_provider(binary,provider,settings_file=None,config=None):
     if provider not in PI_PROVIDERS:raise native_plugins.PluginError(tr('Proveedor Pi no admitido.'))
     from datetime import datetime,timezone
     if provider=='xiaomi':
-        present=xiaomi_auth_entry()
-        if xiaomi_mode(config or {})=='tokenplan':
-            detail=(tr('Modo tokenplan sin verificar: AI Team no conoce su URL ni comprueba la conexión remota.') if present
-                    else tr('Modo tokenplan sin verificar y sin entrada local xiaomi en Pi; completa la autenticación en su menú /login.'))
+        mode=xiaomi_mode(config or {})
+        entry=provider_name('xiaomi',config or {})
+        present=xiaomi_auth_entry(entry)
+        if mode=='tokenplan':
+            detail=(tr('Entrada local {entrada} disponible para el Token Plan de Xiaomi MiMo en {url}; conexión remota pendiente.',
+                       entrada=entry,url=XIAOMI_TOKEN_PLAN_URL.format(region=xiaomi_region(config or {}))) if present
+                    else tr('Autenticación necesaria en el menú /login de Pi para el proveedor {entrada} del Token Plan de Xiaomi MiMo. No se copian claves ni cuentas.',
+                            entrada=entry))
         else:
             detail=(tr('Entrada local xiaomi disponible para la API de pago https://api.xiaomimimo.com/v1; conexión remota pendiente.') if present
                     else tr('Autenticación necesaria en el menú /login de Pi. No se copian claves ni cuentas.'))

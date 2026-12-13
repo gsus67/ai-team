@@ -860,7 +860,7 @@ def _status(config=None, *, include_usage=True):
             "memory": memory_info,
             "aiCheck": config.get('aiCheck', {}),
             "pi": {"providers": native_pi.provider_settings(config), "paidApproved": native_pi.paid_flags(config),
-                   "xiaomiMode": native_pi.xiaomi_mode(config),
+                   "xiaomiMode": native_pi.xiaomi_mode(config), "xiaomiRegion": native_pi.xiaomi_region(config),
                    "checks": provider_checks, "model": config.get("piManagedModel",{}).get("model", ""),
                    "catalog": catalog, "nousCatalog": config.get("piNousCatalog",{}), "quota": nous_quota.settings(config),
                    "quotaConnection": nous_quota.connection(config_path()) if native_pi.provider_settings(config)["nous"] else {"connected":False,"detail":tr('Desactivado; datos conservados.')}},
@@ -1102,6 +1102,7 @@ def _main(argv=None):
     provider=commands.add_parser('pi-provider',help=tr('Guardar preferencias sin copiar credenciales ni activar pagos sin consentimiento'))
     provider.add_argument('provider',choices=native_pi.PI_PROVIDERS);provider.add_argument('enabled',choices=('true','false'))
     provider.add_argument('--mode',choices=native_pi.XIAOMI_MODES,default=None)
+    provider.add_argument('--region',choices=native_pi.XIAOMI_REGIONS,default=None)
     provider.add_argument('--confirm-paid',action='store_true')
     provider_check=commands.add_parser('pi-provider-check',help=tr('Comprobar autenticación local nativa, sin inferencia'))
     provider_check.add_argument('provider',choices=native_pi.PI_PROVIDERS)
@@ -1204,7 +1205,7 @@ def _main(argv=None):
                     config.setdefault('piProviders',{})[args.provider]=False
                     if args.provider=='xai':native_pi.set_paid(config,'xai',False)
                     save_config(config)
-                native_pi.provider_choice(config,args.provider,args.enabled=='true',args.confirm_paid,settings_file=config_path(),mode=args.mode)
+                native_pi.provider_choice(config,args.provider,args.enabled=='true',args.confirm_paid,settings_file=config_path(),mode=args.mode,region=args.region)
                 save_config(config)
                 if args.provider=='nous' and args.enabled=='true':
                     operation={'nousCatalog':native_pi.refresh_nous(config,settings_file=config_path())}
