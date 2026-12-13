@@ -27,7 +27,7 @@ Item {
   signal changed(var values)
 
   implicitWidth: Theme.fieldWidth
-  implicitHeight: (labelText.visible ? labelText.implicitHeight + Style.spacing.labelGap : 0) + Theme.rowHeight
+  implicitHeight: (labelText.visible ? labelText.implicitHeight + Style.spacing.labelGap : 0) + Style.spacing.controlHeight
   opacity: enabled ? 1 : Theme.disabledControlOpacity
 
   function optionValue(o): string {
@@ -66,7 +66,7 @@ Item {
     if (!target) return
     const count = Math.max(1, root.filteredOptions.length)
     const listH = Math.min(count, 6) * Style.spacing.popupRowHeight
-    const popupH = Theme.rowHeight + Style.spacing.xxs + listH + 2 * popup.padding
+    const popupH = Style.spacing.controlHeight + Style.spacing.xxs + listH + 2 * popup.padding
     const popupW = Math.max(trigger.width, Style.space(200))
     const below = trigger.mapToItem(target, 0, trigger.height)
     const above = trigger.mapToItem(target, 0, 0)
@@ -113,7 +113,7 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    height: Theme.rowHeight
+    height: Style.spacing.controlHeight
     radius: Theme.radius
     color: Theme.surface
     border.width: Theme.borderWidth
@@ -123,7 +123,7 @@ Item {
       anchors.left: parent.left
       anchors.right: chevron.left
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Theme.spacing
+      anchors.leftMargin: Style.spacing.controlPaddingX
       anchors.rightMargin: Style.spacing.xxs
       text: root.selectionLabel()
       textFormat: Text.PlainText
@@ -136,7 +136,7 @@ Item {
     Text {
       id: chevron
       anchors.right: parent.right
-      anchors.rightMargin: Theme.spacing
+      anchors.rightMargin: Style.spacing.controlGap
       anchors.verticalCenter: parent.verticalCenter
       text: "▾"
       textFormat: Text.PlainText
@@ -211,7 +211,7 @@ Item {
           Text {
             id: mark
             anchors.left: parent.left
-            anchors.leftMargin: Theme.spacing
+            anchors.leftMargin: Style.spacing.controlPaddingX
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(14)
             text: row.checked ? "✓" : ""
@@ -226,7 +226,7 @@ Item {
             anchors.left: mark.right
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.rightMargin: Theme.spacing
+            anchors.rightMargin: Style.spacing.controlPaddingX
             text: root.optionLabel(row.modelData)
             textFormat: Text.PlainText
             elide: Text.ElideRight

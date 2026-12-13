@@ -7,19 +7,27 @@ QtObject {
 
   component FontMetrics: QtObject {
     readonly property string family: Theme.fontFamily
-    readonly property int title: Theme.bodyFontSize + Theme.menuRowSpacing
-    readonly property int body: Theme.bodyFontSize
-    readonly property int caption: Theme.labelFontSize
+    readonly property int body: 12
+    readonly property int caption: body - 1
+    readonly property int title: body + 2
     readonly property int icon: Theme.barIconInk
   }
 
   component SpacingMetrics: QtObject {
-    readonly property int xxs: Math.max(1, Math.round(Theme.spacing / 2))
-    readonly property int xs: Math.round(Theme.spacing * 0.75)
-    readonly property int sm: Theme.spacing
-    readonly property int md: Math.round(Theme.spacing * 1.5)
+    readonly property int xxs: 2
+    readonly property int xs: 3
+    readonly property int sm: 4
+    readonly property int md: 6
+    readonly property int lg: 8
+    readonly property int xl: 10
+    readonly property int xxl: 12
+    readonly property int xxxl: 14
+    readonly property int huge: 18
+    readonly property int controlGap: 8
+    readonly property int controlPaddingX: 10
+    readonly property int rowPaddingX: 12
+    readonly property int panelGap: 14
     readonly property int controlHeight: Theme.rowHeight
-    readonly property int controlPaddingX: Theme.spacing
     readonly property int popupRowHeight: Theme.rowHeight
     readonly property int labelGap: Math.max(1, Math.round(Theme.spacing / 2))
   }

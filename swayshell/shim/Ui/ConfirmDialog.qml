@@ -55,9 +55,9 @@ Item {
 
   Rectangle {
     anchors.centerIn: parent
-    width: Math.max(Style.space(220), parent.width - 2 * Theme.spacing)
-    implicitHeight: dialogColumn.implicitHeight + 2 * Theme.spacing
-    height: Math.min(implicitHeight, parent.height - 2 * Theme.spacing)
+    width: Math.max(Style.space(220), parent.width - 2 * Style.spacing.lg)
+    implicitHeight: dialogColumn.implicitHeight + 2 * Style.spacing.huge
+    height: Math.min(implicitHeight, parent.height - 2 * Style.spacing.lg)
     radius: Theme.radius
     color: Theme.panelBackground
     border.width: Theme.borderWidth
@@ -66,8 +66,8 @@ Item {
     ColumnLayout {
       id: dialogColumn
       anchors.fill: parent
-      anchors.margins: Theme.spacing
-      spacing: Theme.spacing
+      anchors.margins: Style.spacing.huge
+      spacing: 2 * Style.spacing.xl
 
       Text {
         Layout.fillWidth: true

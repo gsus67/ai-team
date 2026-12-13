@@ -59,7 +59,7 @@ RowLayout {
 
   Rectangle {
     Layout.preferredWidth: Style.space(58)
-    implicitHeight: Theme.rowHeight
+    implicitHeight: Style.spacing.controlHeight
     radius: Theme.radius
     color: Theme.surface
     border.width: Theme.borderWidth
