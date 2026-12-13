@@ -286,12 +286,28 @@ class TeamTests(unittest.TestCase):
         with self.assertRaisesRegex(team.TeamError, 'pago'):
             team.set_role({'team': {}}, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
                           selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': True, 'xiaomi': False})
-        self.assertFalse(next(row for row in team.options({'pi'}, cat, [], False, True)
-                              if row['model'] == 'xiaomi/mimo-v2.6-pro')['paid'])
+        # The Token Plan is only free with its regional provider active and its auth entry present.
         config = {'piXiaomiMode': 'tokenplan'}
-        team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
-                      selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        with self.assertRaisesRegex(team.TeamError, 'pago'):
+            team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        config = {'piXiaomiMode': 'tokenplan', 'piXiaomiRegion': 'ams', 'piProviders': {'xiaomi': True}}
+        with patch('native_pi.xiaomi_auth_entry', return_value=True) as entry:
+            self.assertFalse(next(row for row in team.options({'pi'}, cat, [], False, team.tokenplan_free(config))
+                                  if row['model'] == 'xiaomi/mimo-v2.6-pro')['paid'])
+            team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        entry.assert_called_with('xiaomi-token-plan-ams')
         self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+        config = {'piXiaomiMode': 'tokenplan', 'piProviders': {'xiaomi': True}}
+        with patch('native_pi.xiaomi_auth_entry', return_value=False):
+            with self.assertRaisesRegex(team.TeamError, 'pago'):
+                team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                              selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        with patch('native_pi.xiaomi_auth_entry', return_value=True):
+            with self.assertRaisesRegex(team.TeamError, 'pago'):
+                team.set_role({'piXiaomiMode': 'tokenplan'}, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                              selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
         config = {'piXiaomiMode': 'api'}
         team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
                       selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': False, 'xiaomi': True})

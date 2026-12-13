@@ -77,8 +77,16 @@ def newest_codex(catalog, family):
     return max(candidates)[1] if candidates else CODEX_DEFAULTS[family == 'luna']
 
 
+def tokenplan_free(config):
+    """The Token Plan needs no payment consent only while its regional provider is active with its own auth entry."""
+    if config.get('piXiaomiMode', 'api') != 'tokenplan' or config.get('piProviders', {}).get('xiaomi') is not True:
+        return False
+    import native_pi
+    return native_pi.xiaomi_auth_entry(native_pi.provider_name('xiaomi', config))
+
+
 def paid_model(model, free_pi, tokenplan):
-    """Xiaomi MiMo is only paid for its paid API; the token plan needs no payment consent."""
+    """Xiaomi MiMo is only paid for its paid API; a ready token plan needs no payment consent."""
     return model not in free_pi and not (tokenplan and model.startswith('xiaomi/'))
 
 
@@ -258,7 +266,7 @@ def set_second_coder(config, enabled):
 def effective(config, selected, catalog, free_pi):
     recommendations, warnings = recommend(selected, catalog, free_pi)
     approved = config.get('piPaidApproved', False)
-    choices = options(selected, catalog, free_pi, approved, tokenplan=config.get('piXiaomiMode', 'api') == 'tokenplan')
+    choices = options(selected, catalog, free_pi, approved, tokenplan=tokenplan_free(config))
     warnings = [warning for warning in warnings if getattr(warning, 'source', str(warning)) != 'No hay revisión independiente: Programar y Revisar usan el mismo modelo.']
     warnings.extend(config.get('team', {}).get('notices', []))
     roles = {}
@@ -315,7 +323,7 @@ def set_role(config, role, agent, model, effort, *, selected, catalog, free_pi, 
         if agent == 'muse':
             raise TeamError(tr('Muse no tiene receta para este papel.'))
         raise TeamError(tr('Antigravity no tiene receta para este papel.'))
-    tokenplan = config.get('piXiaomiMode', 'api') == 'tokenplan'
+    tokenplan = tokenplan_free(config)
     if agent == 'pi' and paid_model(model, free_pi, tokenplan) and not consented(model, paid_ok):
         raise TeamError(tr('El modelo de pago requiere consentimiento explícito.'))
     choices = [row for row in options(selected, catalog, free_pi, paid_ok, tokenplan=tokenplan)
