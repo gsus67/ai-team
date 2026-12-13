@@ -291,7 +291,7 @@ def _body(capsule, stable):
     # Stable text never holds the UUID or cwd, so equal policy+role share one cacheable prefix.
     head = f"Política de contexto del papel {capsule['role']}" + ('' if stable else f", instancia {capsule['id']}")
     checkpoint = ("con el comando de checkpoint de tu instancia, al final de estas instrucciones"
-                  if stable else "por stdin: " + _checkpoint_command(capsule))
+                  if stable else 'por stdin: printf \'%s\' \'{"plan":[],"decisions":[],"files":[],"errors":[],"pending":[]}\' | ' + _checkpoint_command(capsule))
     text = (head + ". "
         f"Umbral recomendado {p['compact_at_tokens']}; piso recomendado {p['compact_floor_tokens']}; "
         f"informe final recomendado <= {p['worker_report_max_tokens']} tokens. "
@@ -432,6 +432,8 @@ def main(argv=None):
             data = sys.stdin.read(MAX_INPUT+1)
             if len(data.encode()) > MAX_INPUT:
                 raise ValueError(tr('Checkpoint demasiado grande; usa referencias.'))
+            if data.strip() == '':
+                raise ValueError(tr('Falta el JSON del checkpoint por stdin; ejemplo: printf \'%s\' \'{"plan":[],"decisions":[],"files":[],"errors":[],"pending":[]}\' | <comando>'))
             result = checkpoint(client, capsule, json.loads(data))
         elif args.action == 'precompact':
             result = precompact(client, capsule)
