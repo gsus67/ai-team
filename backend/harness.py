@@ -825,6 +825,8 @@ def _status(config=None, *, include_usage=True):
         agent.update(goals.setup_state(agent, components, models_missing=models_missing and agent['id'] != 'antigravity'))
     host = detect(which=shutil.which)
     version = shell_version(host, run=subprocess.run)
+    if host.name != "omarchy" and shutil.which("mise") is None:
+        warning = ""
     default = config.get("defaultAgent", "")
     chosen = next((a for a in agents if a["id"] == default), None)
     can_launch = bool(chosen and chosen["enabled"] and chosen["installation"] == "installed")

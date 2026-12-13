@@ -595,6 +595,22 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(result["deferred"], ["Grok"])
         self.assertFalse({"grok", "nous"}.intersection(probed))
 
+    def test_status_hides_missing_mise_warning_outside_omarchy(self):
+        from host_shell import Host
+        with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.root / "data")}):
+            with patch.object(harness, "detect", return_value=Host("swayshell", "/x/swayshellctl")):
+                swayshell = harness.status()
+            with patch.object(harness, "detect", return_value=Host("omarchy", None)):
+                omarchy = harness.status()
+            self.executable("mise", "exit 1")
+            with patch.object(harness, "detect", return_value=Host("swayshell", "/x/swayshellctl")):
+                broken_mise = harness.status()
+        self.assertEqual(swayshell["host"]["name"], "swayshell")
+        self.assertEqual(swayshell["warning"], "")
+        self.assertEqual(omarchy["host"]["name"], "omarchy")
+        self.assertEqual(omarchy["warning"], "mise no está disponible; las versiones gestionadas no se pudieron consultar.")
+        self.assertEqual(broken_mise["warning"], "No se pudo consultar mise; no se ejecutó ningún instalador.")
+
 
 if __name__ == "__main__":
     unittest.main()
