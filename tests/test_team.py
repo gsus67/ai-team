@@ -1,9 +1,13 @@
 import copy
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import native_team
 import team
 import harness
 
@@ -292,6 +296,19 @@ class TeamTests(unittest.TestCase):
         team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
                       selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': False, 'xiaomi': True})
         self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+
+    def test_pi_recipe_uses_the_api_provider_or_the_token_plan_per_region(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        settings = Path(temp.name) / 'settings.json'
+        row = {'agent': 'pi', 'model': 'xiaomi/mimo-v2.6-pro', 'effort': 'high'}
+        settings.write_text(json.dumps({'piXiaomiMode': 'api'}))
+        self.assertIn('pi -p --provider xiaomi --model mimo-v2.6-pro --thinking high',
+                      native_team.role_commands('code', row, [], settings_file=settings)[0])
+        for region in ('sgp', 'ams', 'cn'):
+            with self.subTest(region=region):
+                settings.write_text(json.dumps({'piXiaomiMode': 'tokenplan', 'piXiaomiRegion': region}))
+                self.assertIn('pi -p --provider xiaomi-token-plan-' + region + ' --model mimo-v2.6-pro --thinking high',
+                              native_team.role_commands('code', row, [], settings_file=settings)[0])
 
     def test_invalid_role_model_effort_or_agent_rejected(self):
         for key, agent, model, effort in (('bad', 'claude', 'opus', ''), ('plan', 'pi', 'opus', ''),
