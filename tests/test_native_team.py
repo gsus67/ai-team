@@ -298,6 +298,20 @@ class NativeTeamTests(unittest.TestCase):
         self.assertIn("'<encargo>'", command)
         self.assertTrue(command.endswith('</dev/null'))
 
+    def test_xiaomi_recipe_passes_only_supported_thinking_levels(self):
+        for provider in ('xiaomi', 'xiaomi-token-plan-ams'):
+            for effort, expected in (('', 'high'), ('medium', 'high'), ('off', 'off'), ('high', 'high')):
+                with self.subTest(provider=provider, effort=effort):
+                    row = {'agent': 'pi', 'model': f'{provider}/mimo-v2.6-pro', 'effort': effort}
+                    command = native_team.role_commands('simple', row, [])[0]
+                    self.assertIn(f'--provider {provider} --model mimo-v2.6-pro --thinking {expected} ', command)
+
+    def test_pi_recipe_does_not_default_to_high_for_a_similar_provider_name(self):
+        row = {'agent': 'pi', 'model': 'xiaomi-preview/mimo-v2.6-pro', 'effort': ''}
+        command = native_team.role_commands('simple', row, [])[0]
+        self.assertIn('--provider xiaomi-preview --model mimo-v2.6-pro ', command)
+        self.assertNotIn('--thinking', command)
+
     def test_pi_code_role_stays_executable_next_to_another_cli(self):
         row = {'agent': 'pi', 'model': 'nous/a:free', 'effort': ''}
         self.assertNotIn('pendiente', native_team.role_commands('code', row, [])[0])
@@ -479,14 +493,14 @@ class NativeTeamTests(unittest.TestCase):
                 patch('native_pi.xiaomi_auth_entry', return_value=True), \
                 contextlib.redirect_stdout(io.StringIO()):
             harness.manage_component(config, 'team', 'enable')
-            self.assertIn('--provider xiaomi-token-plan-sgp ', skill.read_text())
+            self.assertIn('--provider xiaomi-token-plan-sgp --model mimo-v2.6-pro --thinking high ', skill.read_text())
             for args, provider in ((['--region', 'ams'], 'xiaomi-token-plan-ams'),
                                    (['--mode', 'api', '--confirm-paid'], 'xiaomi')):
                 with self.subTest(provider=provider):
                     self.assertEqual(harness.main(['pi-provider', 'xiaomi', 'true', *args]), 0)
                     saved = harness.load_config()
                     self.assertEqual(harness.status(saved, include_usage=False)['team']['connectedCount'], 1)
-                    self.assertIn(f'--provider {provider} --model mimo-v2.6-pro', skill.read_text())
+                    self.assertIn(f'--provider {provider} --model mimo-v2.6-pro --thinking high ', skill.read_text())
 
     def test_team_set_same_model_saves_and_warns(self):
         self.config['agents'] = {'claude': True}; harness.save_config(self.config)

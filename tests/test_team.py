@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import native_pi
 import native_team
 import team
 import harness
@@ -317,6 +318,71 @@ class TeamTests(unittest.TestCase):
         for providers in (None, [], 'xiaomi', True):
             with self.subTest(providers=providers):
                 self.assertFalse(team.tokenplan_free({'piXiaomiMode': 'tokenplan', 'piProviders': providers}))
+
+    def test_xiaomi_options_offer_off_and_high_and_recommend_high(self):
+        # The model names come from native_pi.XIAOMI_MODELS. Only the
+        # xiaomi-token-plan-<region>/ IDs are synthetic inputs for the provider boundary.
+        # native_pi.model_catalog requests catalog_providers=("xai", "xiaomi").
+        models = tuple(f'{provider}/{model}' for provider in ('xiaomi', 'xiaomi-token-plan-sgp')
+                       for model in native_pi.XIAOMI_MODELS)
+        catalog = {'pi': [{'id': model} for model in models]}
+        options = team.effective({}, {'pi'}, catalog, [])['options']
+        self.assertEqual([row['model'] for row in options], list(models))
+        for row in options:
+            with self.subTest(model=row['model']):
+                self.assertEqual(row['efforts'], ['off', 'high'])
+                self.assertEqual(row['recommendedEfforts'],
+                                 dict(plan='high', code='high', review='high', simple='high', code2='high'))
+
+    def test_xiaomi_provider_boundary_applies_to_efforts(self):
+        expected = {
+            'xiaomi': ['off', 'high'],
+            'xiaomi-token-plan-sgp': ['off', 'high'],
+            'xiaomi-token-plan-ams': ['off', 'high'],
+            'xiaomi-token-plan-cn': ['off', 'high'],
+            'xiaomi-token-plan-foo': [''],
+            'xiaomi-token-plan': [''],
+            'xiaomi-preview': [''],
+            'other': [''],
+        }
+        catalog = {'pi': [{'id': f'{provider}/mimo-v2.6-pro'} for provider in expected]}
+        rows = team.options({'pi'}, catalog, [], False)
+        self.assertEqual({row['model'].partition('/')[0]: row['efforts'] for row in rows}, expected)
+
+    def test_pi_efforts_for_bare_xiaomi_provider(self):
+        self.assertEqual(team.pi_efforts({}, 'xiaomi'), [''])
+
+    def test_token_plan_payment_exemption_only_applies_to_xiaomi_catalog_ids(self):
+        catalog = {'pi': [{'id': 'xiaomi/mimo-v2.6-pro'}, {'id': 'xiaomi-token-plan-ams/mimo-v2.6-pro'}]}
+        for tokenplan in (False, True):
+            with self.subTest(tokenplan=tokenplan):
+                rows = team.options({'pi'}, catalog, [], False, tokenplan=tokenplan)
+                self.assertEqual({row['model'].partition('/')[0]: row['paid'] for row in rows},
+                                 {'xiaomi': not tokenplan, 'xiaomi-token-plan-ams': True})
+
+    def test_pi_alternatives_keep_catalog_order_among_models_with_effort(self):
+        catalog = {'pi': [{'id': 'xiaomi/mimo-v2.6-pro'}], 'nousEffort': ['nous/with-effort:free']}
+        free_pi = ['nous/main:free', 'nous/without-effort:free', 'nous/with-effort:free']
+        choices = team.options({'pi'}, catalog, free_pi, False, tokenplan=True)
+        assignments = {'simple': role('pi', 'nous/main:free')}
+        self.assertEqual(team.alternatives('simple', assignments, choices), [
+            role('pi', 'nous/with-effort:free', 'medium'),
+            role('pi', 'xiaomi/mimo-v2.6-pro', 'high'),
+            role('pi', 'nous/without-effort:free'),
+        ])
+
+    def test_saved_xiaomi_role_keeps_model_when_effort_is_normalized(self):
+        for provider in ('xiaomi', 'xiaomi-token-plan-sgp'):
+            model = f'{provider}/mimo-v2.6-pro'
+            catalog = {**CAT, 'pi': [{'id': model}]}
+            for effort, expected in (('', 'high'), ('medium', 'high'), ('off', 'off'), ('high', 'high')):
+                with self.subTest(provider=provider, effort=effort):
+                    stored = dict(role('pi', model, effort), manual=True)
+                    config = {'team': {'roles': {'simple': stored}}, 'piPaidApproved': {provider: True}}
+                    effective = team.effective(config, {'codex', 'pi'}, catalog, [])['roles']['simple']
+                    self.assertEqual((effective['model'], effective['effort'], effective['manual']),
+                                     (model, expected, True))
+                    self.assertEqual(stored['effort'], effort)
 
     def test_pi_recipe_uses_the_api_provider_with_non_object_settings(self):
         with tempfile.TemporaryDirectory() as directory:
