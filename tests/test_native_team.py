@@ -463,6 +463,31 @@ class NativeTeamTests(unittest.TestCase):
         self.assertFalse(config['team']['enabled'])
         self.assertTrue((native_team.layout('claude')['source'] / 'SKILL.md').exists())
 
+    def test_pi_provider_change_refreshes_the_verified_team_recipe(self):
+        model = 'xiaomi/mimo-v2.6-pro'
+        config = {'schemaVersion': 1, 'agents': {'pi': True},
+                  'piProviders': {'xiaomi': True}, 'piXiaomiMode': 'tokenplan', 'piXiaomiRegion': 'sgp',
+                  'agentCatalogs': {'pi': {'models': [{'id': model}]}},
+                  'team': {'roles': {'code': dict(agent='pi', model=model, effort='', manual=True)}}}
+        harness.save_config(config)
+        tool = {'installation': 'installed', 'binary': '/pi', 'version': '1'}
+        skill = native_team.layout('pi')['source'] / 'SKILL.md'
+        with patch.object(harness, 'mise_inventory', return_value=({}, '')), \
+                patch.object(harness, 'agent_tool', return_value=tool), \
+                patch.object(harness, 'memory_status', return_value={'projects': []}), \
+                patch('native_skills.loaded', return_value=True), \
+                patch('native_pi.xiaomi_auth_entry', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            harness.manage_component(config, 'team', 'enable')
+            self.assertIn('--provider xiaomi-token-plan-sgp ', skill.read_text())
+            for args, provider in ((['--region', 'ams'], 'xiaomi-token-plan-ams'),
+                                   (['--mode', 'api', '--confirm-paid'], 'xiaomi')):
+                with self.subTest(provider=provider):
+                    self.assertEqual(harness.main(['pi-provider', 'xiaomi', 'true', *args]), 0)
+                    saved = harness.load_config()
+                    self.assertEqual(harness.status(saved, include_usage=False)['team']['connectedCount'], 1)
+                    self.assertIn(f'--provider {provider} --model mimo-v2.6-pro', skill.read_text())
+
     def test_team_set_same_model_saves_and_warns(self):
         self.config['agents'] = {'claude': True}; harness.save_config(self.config)
         code, reply = self.run_main(['team-set', 'review', 'claude', 'opus'])

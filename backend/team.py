@@ -79,7 +79,9 @@ def newest_codex(catalog, family):
 
 def tokenplan_free(config):
     """The Token Plan needs no payment consent only while its regional provider is active with its own auth entry."""
-    if config.get('piXiaomiMode', 'api') != 'tokenplan' or config.get('piProviders', {}).get('xiaomi') is not True:
+    providers = config.get('piProviders')
+    if (config.get('piXiaomiMode', 'api') != 'tokenplan'
+            or not isinstance(providers, dict) or providers.get('xiaomi') is not True):
         return False
     import native_pi
     return native_pi.xiaomi_auth_entry(native_pi.provider_name('xiaomi', config))

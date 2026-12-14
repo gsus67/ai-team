@@ -1213,6 +1213,7 @@ def _main(argv=None):
                 if args.provider=='nous':
                     message=tr('Catálogo Nous de precio cero y conexión nativa configurados; autenticación, acceso y cuotas pendientes. No se inició inferencia ni fallback de pago.')
                 elif args.provider=='xiaomi':
+                    if config.get('team',{}).get('enabled'):manage_component(config,'team','sync')
                     message=tr('Preferencia Xiaomi MiMo guardada. No se ejecutó inferencia; abre sesiones nuevas para cargar cambios.')
                 else:
                     message=tr('Preferencia xAI guardada. No se ejecutó inferencia; abre sesiones nuevas para cargar cambios.')

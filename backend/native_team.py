@@ -204,7 +204,7 @@ def _pi_provider(provider, settings_file):
         config = native_plugins.read_json(Path(settings_file)) if settings_file else {}
     except (OSError, ValueError):
         config = {}
-    return native_pi.provider_name(provider, config)
+    return native_pi.provider_name(provider, config if isinstance(config, dict) else {})
 
 
 def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):

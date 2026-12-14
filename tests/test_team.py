@@ -313,6 +313,21 @@ class TeamTests(unittest.TestCase):
                       selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': False, 'xiaomi': True})
         self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
 
+    def test_tokenplan_is_inactive_with_non_object_providers(self):
+        for providers in (None, [], 'xiaomi', True):
+            with self.subTest(providers=providers):
+                self.assertFalse(team.tokenplan_free({'piXiaomiMode': 'tokenplan', 'piProviders': providers}))
+
+    def test_pi_recipe_uses_the_api_provider_with_non_object_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / 'settings.json'
+            row = role('pi', 'xiaomi/mimo-v2.6-pro')
+            for value in (None, [], 'tokenplan', True):
+                with self.subTest(value=value):
+                    settings.write_text(json.dumps(value))
+                    self.assertIn('pi -p --provider xiaomi --model mimo-v2.6-pro',
+                                  native_team.role_commands('code', row, [], settings_file=settings)[0])
+
     def test_pi_recipe_uses_the_api_provider_or_the_token_plan_per_region(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         settings = Path(temp.name) / 'settings.json'
