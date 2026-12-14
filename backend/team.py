@@ -64,7 +64,13 @@ def codex_models(catalog):
         for model in CODEX_DEFAULTS]
 
 
+def is_xiaomi_model(model):
+    return model.startswith('xiaomi')
+
+
 def pi_efforts(catalog, model):
+    if is_xiaomi_model(model):
+        return ['off', 'high']
     return list(PI_EFFORTS) if model in catalog.get('nousEffort', []) else ['']
 
 
@@ -278,9 +284,10 @@ def effective(config, selected, catalog, free_pi):
         manual = bool(stored.get('manual')) and kind(key) in allowed_roles(stored.get('agent'))
         value = {field: stored.get(field, '') for field in ('agent', 'model', 'effort')} if manual else recommended
         if manual and value['agent'] == 'pi':
-            # The catalog decides which free models have levels and can change after the role was saved.
             levels = next((row['efforts'] for row in choices if same_model(row, value)), None)
-            if levels and value['effort'] not in levels and (not value['effort'] or levels == ['']):
+            if levels and value['effort'] not in levels and (
+                not value['effort'] or levels == [''] or is_xiaomi_model(value['model'])
+            ):
                 value = {**value, 'effort': recommended_effort(key, levels)}
         if manual and not any(same_model(row, value) and value['effort'] in row['efforts']
                               and (not row['paid'] or consented(row['model'], approved)) for row in choices):

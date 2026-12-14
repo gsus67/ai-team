@@ -226,8 +226,15 @@ def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
     if row['agent'] == 'antigravity':
         return antigravity_commands(key, row, settings_file=settings_file)
     # Pi keeps an executable recipe whenever it is assigned, with or without other CLIs.
+    import team as roles
+
     provider, model = row['model'].split('/', 1)
-    thinking = ['--thinking', row['effort']] if row.get('effort') else []
+    effort = row.get('effort')
+    if roles.is_xiaomi_model(row['model']):
+        supported = roles.pi_efforts({}, row['model'])
+        if effort not in supported:
+            effort = roles.recommended_effort(key, supported)
+    thinking = ['--thinking', effort] if effort else []
     return [wrapped('pi', ['pi', '-p', '--provider', _pi_provider(provider, settings_file), '--model', model, *thinking, '<encargo>'])]
 
 

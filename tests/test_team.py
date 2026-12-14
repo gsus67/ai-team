@@ -318,6 +318,30 @@ class TeamTests(unittest.TestCase):
             with self.subTest(providers=providers):
                 self.assertFalse(team.tokenplan_free({'piXiaomiMode': 'tokenplan', 'piProviders': providers}))
 
+    def test_xiaomi_options_offer_off_and_high_and_recommend_high(self):
+        models = ('xiaomi/mimo-v2.6-pro', 'xiaomi-token-plan-sgp/mimo-v2.6-pro')
+        catalog = {'pi': [{'id': model} for model in models]}
+        options = team.effective({}, {'pi'}, catalog, [])['options']
+        self.assertEqual([row['model'] for row in options], list(models))
+        for row in options:
+            with self.subTest(model=row['model']):
+                self.assertEqual(row['efforts'], ['off', 'high'])
+                self.assertEqual(row['recommendedEfforts'],
+                                 dict(plan='high', code='high', review='high', simple='high', code2='high'))
+
+    def test_saved_xiaomi_role_keeps_model_when_effort_is_normalized(self):
+        for provider in ('xiaomi', 'xiaomi-token-plan-sgp'):
+            model = f'{provider}/mimo-v2.6-pro'
+            catalog = {**CAT, 'pi': [{'id': model}]}
+            for effort, expected in (('', 'high'), ('medium', 'high'), ('off', 'off'), ('high', 'high')):
+                with self.subTest(provider=provider, effort=effort):
+                    stored = dict(role('pi', model, effort), manual=True)
+                    config = {'team': {'roles': {'simple': stored}}, 'piPaidApproved': {provider: True}}
+                    effective = team.effective(config, {'codex', 'pi'}, catalog, [])['roles']['simple']
+                    self.assertEqual((effective['model'], effective['effort'], effective['manual']),
+                                     (model, expected, True))
+                    self.assertEqual(stored['effort'], effort)
+
     def test_pi_recipe_uses_the_api_provider_with_non_object_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / 'settings.json'
