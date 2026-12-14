@@ -177,7 +177,7 @@ class PiProviderTests(unittest.TestCase):
         changed={**pi.read('settings.json'),'defaultModel':'user-changed'}
         pi.write('settings.json',pi.read('settings.json'),changed)
         pi.provider_choice(config,'xai',False);self.assertEqual(pi.read('settings.json'),changed)
-        self.assertFalse(config['piPaidApproved']);self.assertNotIn('piManagedModel',config)
+        self.assertFalse(config['piPaidApproved']['xai']);self.assertNotIn('piManagedModel',config)
 
     def test_auth_check_never_prints_or_retains_credentials_and_nous_does_not_connect(self):
         response={'status':'ready','credential':'synthetic-secret-never-retain'}
@@ -219,6 +219,161 @@ class PiProviderTests(unittest.TestCase):
         pi.provider_choice(config,'xai',False)
         self.assertEqual(config['piProviderChecks'],{})
         self.assertEqual(native_auth.read_text(),'synthetic-native-auth-never-copy')
+
+
+class XiaomiProviderTests(unittest.TestCase):
+    setUp=PiTests.setUp
+    def test_provider_validation_rejects_unknown_providers_modes_and_cli_values(self):
+        self.assertTrue(pi.provider_settings({'piProviders':{'xiaomi':True},'piXiaomiMode':'tokenplan'})['xiaomi'])
+        for config in ({'piProviders':{'grok':True}},{'piProviderChecks':{'grok':{}}},{'piXiaomiMode':'free'},{'piXiaomiMode':1}):
+            with self.assertRaises(native_plugins.PluginError):pi.provider_settings(config)
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice({},'grok',True)
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice({'piProviders':{}},'xai',True,True,mode='api')
+        with self.assertRaises(native_plugins.PluginError):pi.check_provider('/native/pi','grok')
+        with self.assertRaises(native_plugins.PluginError):pi.default_model({'piProviders':{'xiaomi':True}},'grok/mimo-v2.6-pro')
+        with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            harness.main(['pi-provider','grok','true'])
+
+    def test_xiaomi_api_requires_paid_consent_but_tokenplan_does_not(self):
+        config={'piProviders':{},'piXiaomiMode':'api'}
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True)
+        self.assertNotIn('xiaomi',config.get('piProviders',{}))
+        pi.provider_choice(config,'xiaomi',True,True)
+        self.assertTrue(config['piProviders']['xiaomi'])
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':True})
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertFalse(config['piPaidApproved']['xiaomi'])
+        tokenplan={'piProviders':{},'piXiaomiMode':'tokenplan'}
+        pi.provider_choice(tokenplan,'xiaomi',True)
+        self.assertTrue(tokenplan['piProviders']['xiaomi']);self.assertNotIn('piPaidApproved',tokenplan)
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(tokenplan,'xiaomi',True,mode='api')
+        self.assertEqual(tokenplan['piXiaomiMode'],'tokenplan')
+
+    def test_paid_consent_is_per_provider_and_never_shared(self):
+        config={'piProviders':{}}
+        pi.provider_choice(config,'xai',True,True)
+        pi.provider_choice(config,'xiaomi',True,True)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':True})
+        pi.provider_choice(config,'xai',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':True})
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':False,'xiaomi':False})
+
+    def test_xai_consent_never_enables_xiaomi_api_without_its_own(self):
+        config={'piProviders':{},'piPaidApproved':{'xai':True}}
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True)
+        self.assertNotIn('xiaomi',config['piProviders'])
+        with self.assertRaises(native_plugins.PluginError):pi.provider_choice(config,'xiaomi',True,mode='api')
+        pi.provider_choice(config,'xiaomi',True,True)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':True})
+        self.assertTrue(config['piProviders']['xiaomi'])
+
+    def test_legacy_paid_flag_migrates_to_xai_only(self):
+        config={'piProviders':{'nous':True},'piPaidApproved':True}
+        self.assertEqual(pi.paid_flags(config),{'xai':True,'xiaomi':False})
+        self.assertEqual(pi.paid_flags({'piPaidApproved':False}),{'xai':False,'xiaomi':False})
+        self.assertEqual(pi.paid_flags({'piPaidApproved':{'xai':True}}),{'xai':True,'xiaomi':False})
+        pi.provider_choice(config,'nous',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+        for value in ({'xai':True,'nous':False},{'xai':1},'yes'):
+            with self.subTest(value=value),self.assertRaises(native_plugins.PluginError):
+                pi.provider_settings({'piPaidApproved':value})
+
+    def test_xiaomi_auth_check_only_sees_entry_presence_and_never_the_value(self):
+        secret=json.dumps({'xiaomi':{'type':'api','apiKey':'synthetic-secret-never-retain'}})
+        (pi.home()/'auth.json').write_text(secret)
+        with patch.object(pi.subprocess,'run') as run:
+            result=pi.check_provider('/native/pi','xiaomi',config={'piXiaomiMode':'api'})
+        run.assert_not_called()
+        self.assertTrue(result['ready']);self.assertFalse(result['remoteVerified'])
+        self.assertNotIn('synthetic-secret',json.dumps(result))
+        self.assertEqual(result['detail'],str(pi.tr('Entrada local xiaomi disponible para la API de pago https://api.xiaomimimo.com/v1; conexión remota pendiente.')))
+        (pi.home()/'auth.json').write_text(json.dumps({'xai':{'apiKey':'synthetic-other'}}))
+        self.assertFalse(pi.check_provider('/native/pi','xiaomi')['ready'])
+        (pi.home()/'auth.json').write_text(json.dumps({'xiaomi-token-plan-sgp':{'type':'oauth','access':'synthetic-secret-never-retain'}}))
+        tokenplan=pi.check_provider('/native/pi','xiaomi',config={'piXiaomiMode':'tokenplan'})
+        self.assertTrue(tokenplan['ready']);self.assertNotIn('synthetic-secret',json.dumps(tokenplan))
+        self.assertEqual(tokenplan['detail'],str(pi.tr('Entrada local {entrada} disponible para el Token Plan de Xiaomi MiMo en {url}; conexión remota pendiente.',
+                                                      entrada='xiaomi-token-plan-sgp',url='https://token-plan-sgp.xiaomimimo.com/v1')))
+        self.assertFalse(pi.check_provider('/native/pi','xiaomi',config={'piXiaomiMode':'tokenplan','piXiaomiRegion':'ams'})['ready'])
+        (pi.home()/'auth.json').unlink()
+        self.assertFalse(pi.check_provider('/native/pi','xiaomi')['ready'])
+
+    def test_xiaomi_default_model_accepts_only_known_models_and_restores_on_disable(self):
+        config={'piProviders':{},'piXiaomiMode':'api'}
+        original={'defaultProvider':'local','defaultModel':'native'}
+        (pi.home()/'settings.json').write_text(json.dumps(original))
+        pi.provider_choice(config,'xiaomi',True,True)
+        with self.assertRaises(native_plugins.PluginError):pi.default_model(config,'xiaomi/mimo-v9-pro')
+        with self.assertRaises(native_plugins.PluginError):pi.default_model(config,'grok/mimo-v2.6-pro')
+        pi.default_model(config,'xiaomi/mimo-v2.6-flash')
+        self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi','defaultModel':'mimo-v2.6-flash'})
+        self.assertEqual(config['piManagedModel']['model'],'xiaomi/mimo-v2.6-flash')
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(pi.read('settings.json'),original);self.assertNotIn('piManagedModel',config)
+        tokenplan={'piProviders':{},'piXiaomiMode':'tokenplan'}
+        pi.provider_choice(tokenplan,'xiaomi',True)
+        pi.default_model(tokenplan,'xiaomi/mimo-v2.6-pro-ultraspeed')
+        self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi-token-plan-sgp','defaultModel':'mimo-v2.6-pro-ultraspeed'})
+
+    def test_disabling_xiaomi_revokes_its_paid_consent_in_any_mode(self):
+        config={'piProviders':{},'piXiaomiMode':'api'}
+        pi.provider_choice(config,'xai',True,True)
+        pi.provider_choice(config,'xiaomi',True,True)
+        pi.provider_choice(config,'xiaomi',True,mode='tokenplan')
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+        with self.assertRaises(native_plugins.PluginError):
+            pi.provider_choice(config,'xiaomi',True,mode='api')
+        self.assertEqual(config['piPaidApproved'],{'xai':True,'xiaomi':False})
+
+    def test_tokenplan_region_needs_no_payment_and_uses_its_own_provider(self):
+        original={'defaultProvider':'local','defaultModel':'native'}
+        (pi.home()/'settings.json').write_text(json.dumps(original))
+        config={'piProviders':{},'piXiaomiMode':'tokenplan','piXiaomiRegion':'ams'}
+        pi.provider_choice(config,'xiaomi',True)
+        self.assertTrue(config['piProviders']['xiaomi']);self.assertNotIn('piPaidApproved',config)
+        pi.default_model(config,'xiaomi/mimo-v2.6-pro')
+        self.assertEqual(pi.read('settings.json'),{**original,'defaultProvider':'xiaomi-token-plan-ams','defaultModel':'mimo-v2.6-pro'})
+        self.assertEqual(config['piManagedModel']['model'],'xiaomi/mimo-v2.6-pro')
+        pi.provider_choice(config,'xiaomi',True,mode='tokenplan',region='cn')
+        self.assertEqual(config['piXiaomiRegion'],'cn')
+        self.assertEqual(pi.read('settings.json')['defaultProvider'],'xiaomi-token-plan-cn')
+        pi.provider_choice(config,'xiaomi',False)
+        self.assertEqual(pi.read('settings.json'),original);self.assertNotIn('piManagedModel',config)
+        self.assertNotIn('piPaidApproved',config)
+
+    def test_invalid_xiaomi_region_is_rejected(self):
+        config={'piProviders':{},'piXiaomiMode':'tokenplan'}
+        for region in ('us','SGP','', 'cn-east',1):
+            with self.subTest(region=region),self.assertRaises(native_plugins.PluginError):
+                pi.provider_choice(config,'xiaomi',True,region=region)
+        self.assertNotIn('xiaomi',config['piProviders'])
+        for value in ('us','SGP','',1,()):
+            with self.subTest(value=value),self.assertRaises(native_plugins.PluginError):
+                pi.provider_settings({'piXiaomiRegion':value})
+        self.assertTrue(pi.provider_settings({'piProviders':{'xiaomi':True},'piXiaomiMode':'tokenplan','piXiaomiRegion':'cn'})['xiaomi'])
+        with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            harness.main(['pi-provider','xiaomi','true','--region','us'])
+
+    def test_xiaomi_probe_requires_api_mode_and_paid_consent(self):
+        config={'piProviders':{'xiaomi':True},'piXiaomiMode':'tokenplan'}
+        with patch.object(pi.subprocess,'run') as run:
+            with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',config,'xiaomi','xiaomi/mimo-v2.6-pro',None)
+            run.assert_not_called()
+        config['piXiaomiMode']='api'
+        with patch.object(pi.subprocess,'run') as run:
+            with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',config,'xiaomi','xiaomi/mimo-v2.6-pro',None)
+            run.assert_not_called()
+        with patch.object(pi.subprocess,'run') as run:
+            with self.assertRaises(native_plugins.PluginError):pi.probe_provider('/native/pi',{**config,'piPaidApproved':{'xai':False,'xiaomi':True}},'xiaomi','xiaomi/mimo-v9-pro',None)
+            run.assert_not_called()
+        config['piPaidApproved']={'xai':False,'xiaomi':True}
+        response={'type':'message_end','message':{'role':'assistant','stopReason':'stop','content':[{'type':'text','text':'synthetic-do-not-retain'}]}}
+        with patch.object(pi.subprocess,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(response),'')) as run:
+            result=pi.probe_provider('/native/pi',config,'xiaomi','xiaomi/mimo-v2.6-pro',None)
+        self.assertTrue(result['remoteVerified']);self.assertEqual(result['model'],'xiaomi/mimo-v2.6-pro')
+        self.assertNotIn('synthetic-do-not-retain',json.dumps(result))
 
 
 class NousCatalogTests(unittest.TestCase):

@@ -479,7 +479,7 @@ SMOKE = r'''
         if (piSetupStep === 0) { piSelector.changed(piAgent.enabled ? [] : ["pi"]); piSetupStep++; return }
         if (piSetupStep === 1) {
           harness.page = "pi"
-          if (!piAgent.enabled || harness.snapshot.pi.providers.xai || harness.snapshot.pi.paidApproved) { fail("Pi selection changed providers"); return }
+          if (!piAgent.enabled || harness.snapshot.pi.providers.xai || harness.snapshot.pi.paidApproved.xai) { fail("Pi selection changed providers"); return }
           if (!piAdvancedChecked) {
             var piAdvancedNames=["pi-nous-rpm","pi-nous-margin","pi-nous-quota-save","pi-nous-reset","pi-nous-resume"]
             for (var p=0;p<piAdvancedNames.length;p++) {
@@ -497,12 +497,12 @@ SMOKE = r'''
           paidDialog.canceled(); piSetupStep++; return
         }
         if (piSetupStep === 3) {
-          if (harness.snapshot.pi.providers.xai || harness.snapshot.pi.paidApproved) { fail("Cancel activated a paid provider"); return }
+          if (harness.snapshot.pi.providers.xai || harness.snapshot.pi.paidApproved.xai) { fail("Cancel activated a paid provider"); return }
           find(harness,"pi-provider-xai",[]).toggled(); piSetupStep++; return
         }
         if (piSetupStep === 4) { paidDialog.confirmed(); piSetupStep++; return }
         if (piSetupStep === 5) {
-          if (!harness.snapshot.pi.providers.xai || !harness.snapshot.pi.paidApproved) { fail("Paid scope preference not saved"); return }
+          if (!harness.snapshot.pi.providers.xai || !harness.snapshot.pi.paidApproved.xai) { fail("Paid scope preference not saved"); return }
           find(harness,"pi-models",[]).clicked(); piSetupStep++; return
         }
         if (piSetupStep === 6) { find(harness,"pi-default-model",[]).changed("xai/grok-fixture"); piSetupStep++; return }
@@ -520,7 +520,7 @@ SMOKE = r'''
         }
         if (piSetupStep === 10) { find(harness,"pi-provider-xai",[]).toggled(); piSetupStep++; return }
         if (piSetupStep === 11) {
-          if (harness.snapshot.pi.model || harness.snapshot.pi.paidApproved || harness.snapshot.pi.providers.xai || harness.snapshot.pi.checks.xai) { fail("Provider disable did not retire managed default/receipt"); return }
+          if (harness.snapshot.pi.model || harness.snapshot.pi.paidApproved.xai || harness.snapshot.pi.providers.xai || harness.snapshot.pi.checks.xai) { fail("Provider disable did not retire managed default/receipt"); return }
           if (Quickshell.env("AI_HARNESS_NOUS_CATALOG_SMOKE") === "1") { find(harness,"pi-provider-nous",[]).toggled(); piSetupStep++; return }
           piSetupStep = 19
         }

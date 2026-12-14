@@ -1,9 +1,13 @@
 import copy
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import native_team
 import team
 import harness
 
@@ -276,6 +280,66 @@ class TeamTests(unittest.TestCase):
         config['piPaidApproved'] = True
         team.set_role(config, 'simple', 'pi', 'xai/grok', '', selected={'pi'}, catalog=cat, free_pi=[], paid_ok=True)
         self.assertEqual(config['team']['roles']['simple']['model'], 'xai/grok')
+
+    def test_consent_is_per_provider_and_tokenplan_is_not_paid(self):
+        cat = {'pi': [{'id': 'xiaomi/mimo-v2.6-pro'}]}
+        with self.assertRaisesRegex(team.TeamError, 'pago'):
+            team.set_role({'team': {}}, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': True, 'xiaomi': False})
+        # The Token Plan is only free with its regional provider active and its auth entry present.
+        config = {'piXiaomiMode': 'tokenplan'}
+        with self.assertRaisesRegex(team.TeamError, 'pago'):
+            team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        config = {'piXiaomiMode': 'tokenplan', 'piXiaomiRegion': 'ams', 'piProviders': {'xiaomi': True}}
+        with patch('native_pi.xiaomi_auth_entry', return_value=True) as entry:
+            self.assertFalse(next(row for row in team.options({'pi'}, cat, [], False, team.tokenplan_free(config))
+                                  if row['model'] == 'xiaomi/mimo-v2.6-pro')['paid'])
+            team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                          selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        entry.assert_called_with('xiaomi-token-plan-ams')
+        self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+        config = {'piXiaomiMode': 'tokenplan', 'piProviders': {'xiaomi': True}}
+        with patch('native_pi.xiaomi_auth_entry', return_value=False):
+            with self.assertRaisesRegex(team.TeamError, 'pago'):
+                team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                              selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        with patch('native_pi.xiaomi_auth_entry', return_value=True):
+            with self.assertRaisesRegex(team.TeamError, 'pago'):
+                team.set_role({'piXiaomiMode': 'tokenplan'}, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                              selected={'pi'}, catalog=cat, free_pi=[], paid_ok=False)
+        config = {'piXiaomiMode': 'api'}
+        team.set_role(config, 'simple', 'pi', 'xiaomi/mimo-v2.6-pro', '',
+                      selected={'pi'}, catalog=cat, free_pi=[], paid_ok={'xai': False, 'xiaomi': True})
+        self.assertEqual(config['team']['roles']['simple']['model'], 'xiaomi/mimo-v2.6-pro')
+
+    def test_tokenplan_is_inactive_with_non_object_providers(self):
+        for providers in (None, [], 'xiaomi', True):
+            with self.subTest(providers=providers):
+                self.assertFalse(team.tokenplan_free({'piXiaomiMode': 'tokenplan', 'piProviders': providers}))
+
+    def test_pi_recipe_uses_the_api_provider_with_non_object_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / 'settings.json'
+            row = role('pi', 'xiaomi/mimo-v2.6-pro')
+            for value in (None, [], 'tokenplan', True):
+                with self.subTest(value=value):
+                    settings.write_text(json.dumps(value))
+                    self.assertIn('pi -p --provider xiaomi --model mimo-v2.6-pro',
+                                  native_team.role_commands('code', row, [], settings_file=settings)[0])
+
+    def test_pi_recipe_uses_the_api_provider_or_the_token_plan_per_region(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        settings = Path(temp.name) / 'settings.json'
+        row = {'agent': 'pi', 'model': 'xiaomi/mimo-v2.6-pro', 'effort': 'high'}
+        settings.write_text(json.dumps({'piXiaomiMode': 'api'}))
+        self.assertIn('pi -p --provider xiaomi --model mimo-v2.6-pro --thinking high',
+                      native_team.role_commands('code', row, [], settings_file=settings)[0])
+        for region in ('sgp', 'ams', 'cn'):
+            with self.subTest(region=region):
+                settings.write_text(json.dumps({'piXiaomiMode': 'tokenplan', 'piXiaomiRegion': region}))
+                self.assertIn('pi -p --provider xiaomi-token-plan-' + region + ' --model mimo-v2.6-pro --thinking high',
+                              native_team.role_commands('code', row, [], settings_file=settings)[0])
 
     def test_invalid_role_model_effort_or_agent_rejected(self):
         for key, agent, model, effort in (('bad', 'claude', 'opus', ''), ('plan', 'pi', 'opus', ''),

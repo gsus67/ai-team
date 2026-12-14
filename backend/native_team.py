@@ -33,7 +33,7 @@ def owned(paths):
     return paths['target'].is_symlink() and paths['target'].resolve()==paths['source'].resolve()
 
 
-def instruction(original,paths,enabled,*,team=None):
+def instruction(original,paths,enabled,*,team=None,settings_file=None):
     message=None
     if enabled:
         state=team or {};assignments=state.get('roles',{})
@@ -41,7 +41,7 @@ def instruction(original,paths,enabled,*,team=None):
         review=assignments.get('review')
         import team as roles
         only_pi=roles.only_pi(state.get('selected',[paths['profile']]))
-        command=role_commands('review',review,profiles,only_pi=only_pi)[0] if review else ''
+        command=role_commands('review',review,profiles,settings_file=settings_file,only_pi=only_pi)[0] if review else ''
         github_rule=('Con Flujo GitHub por tarea activo, aplica la regla de la skill para issue, rama, commits y PR. '
                      if state.get('githubFlow') is True else '')
         fallback_intro=('Para la cuota de los escritores, aplica la regla de relevo entre programadores de la skill. '
@@ -76,7 +76,7 @@ def inspect(agent,receipt=None,*,settings_file=None,team=None):
     foreign=(paths['target'].exists() or paths['target'].is_symlink()) and not owned(paths)
     ready=bool(settings_file and owned(paths) and (paths['source']/'SKILL.md').is_file()
                and (paths['source']/'SKILL.md').read_text()==text(paths,settings_file,team=team)
-               and startup==instruction(startup,paths,True,team=team))
+               and startup==instruction(startup,paths,True,team=team,settings_file=settings_file))
     verified=ready and receipt.get('digest')==digest(paths,settings_file,team=team) and receipt.get('home')==str(paths['home'])
     return {'id':ID,'installed':(paths['source']/'SKILL.md').is_file(),'enabled':enabled,'verified':bool(verified),
             'version':'1' if ready else '', 'detail':tr('Skill nativa comprobada; los permisos siguen en cada CLI.') if verified else
@@ -146,10 +146,10 @@ def apply(agent,binary,action,receipt=None,*,settings_file=None,team=None):
         except native_plugins.PluginError:
             if enabled:raise
     config=shared_memory.local_config(agent);original=shared_memory.startup_text(agent,config)
-    updated=instruction(original,paths,enabled,team=team)
+    updated=instruction(original,paths,enabled,team=team,settings_file=settings_file)
     if agent=='codex':
         file,layer=native_plugins.codex_user_layer(binary)
-        updated=instruction(layer['config'].get('developer_instructions',''),paths,enabled,team=team)
+        updated=instruction(layer['config'].get('developer_instructions',''),paths,enabled,team=team,settings_file=settings_file)
         edits=[{'keyPath':'developer_instructions','value':updated or None,'mergeStrategy':'replace'}] if updated!=layer['config'].get('developer_instructions','') else []
         if enabled and layer['config'].get('features',{}).get('hooks') is not True:
             edits.append({'keyPath':'features.hooks','value':True,'mergeStrategy':'replace'})
@@ -196,6 +196,17 @@ def _worker_recipe(profile, key, arguments, settings_file):
     return shlex.join(command) + ' </dev/null'
 
 
+def _pi_provider(provider, settings_file):
+    # A recipe names the provider Pi resolves: the paid API keeps `xiaomi`,
+    # while the Token Plan is one real provider per region.
+    import native_pi
+    try:
+        config = native_plugins.read_json(Path(settings_file)) if settings_file else {}
+    except (OSError, ValueError):
+        config = {}
+    return native_pi.provider_name(provider, config if isinstance(config, dict) else {})
+
+
 def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
     # A visible recipe, never a background dispatcher. Resolve current settings at execution.
     def wrapped(profile, arguments):
@@ -217,7 +228,7 @@ def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
     # Pi keeps an executable recipe whenever it is assigned, with or without other CLIs.
     provider, model = row['model'].split('/', 1)
     thinking = ['--thinking', row['effort']] if row.get('effort') else []
-    return [wrapped('pi', ['pi', '-p', '--provider', provider, '--model', model, *thinking, '<encargo>'])]
+    return [wrapped('pi', ['pi', '-p', '--provider', _pi_provider(provider, settings_file), '--model', model, *thinking, '<encargo>'])]
 
 
 def muse_commands(key, row, *, settings_file=None):

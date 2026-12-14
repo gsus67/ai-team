@@ -77,7 +77,30 @@ def newest_codex(catalog, family):
     return max(candidates)[1] if candidates else CODEX_DEFAULTS[family == 'luna']
 
 
-def options(selected, catalog, free_pi, paid_ok):
+def tokenplan_free(config):
+    """The Token Plan needs no payment consent only while its regional provider is active with its own auth entry."""
+    providers = config.get('piProviders')
+    if (config.get('piXiaomiMode', 'api') != 'tokenplan'
+            or not isinstance(providers, dict) or providers.get('xiaomi') is not True):
+        return False
+    import native_pi
+    return native_pi.xiaomi_auth_entry(native_pi.provider_name('xiaomi', config))
+
+
+def paid_model(model, free_pi, tokenplan):
+    """Xiaomi MiMo is only paid for its paid API; a ready token plan needs no payment consent."""
+    return model not in free_pi and not (tokenplan and model.startswith('xiaomi/'))
+
+
+def consented(model, approved):
+    """Consent is per provider: approving xAI never approves Xiaomi MiMo."""
+    provider = model.partition('/')[0]
+    if isinstance(approved, dict):
+        return approved.get(provider, False) is True
+    return approved is True and provider == 'xai'
+
+
+def options(selected, catalog, free_pi, paid_ok, tokenplan=False):
     result = []
     for agent in families(selected):
         allowed = allowed_roles(agent)
@@ -96,7 +119,7 @@ def options(selected, catalog, free_pi, paid_ok):
             models = [(model, pi_efforts(catalog, model)) for model in dict.fromkeys([
                 *free_pi, *(row['id'] for row in catalog.get('pi', []))])]
         for model, efforts in models:
-            paid = agent == 'pi' and model not in free_pi
+            paid = agent == 'pi' and paid_model(model, free_pi, tokenplan)
             display = ' '.join((model.capitalize(), CLAUDE_VERSIONS.get(model, ''))).strip() if agent == 'claude' else model
             label = AGENT_NAMES[agent] + ' · ' + display
             if paid: label = tr('{modelo} · de pago', modelo=label)
@@ -244,7 +267,8 @@ def set_second_coder(config, enabled):
 
 def effective(config, selected, catalog, free_pi):
     recommendations, warnings = recommend(selected, catalog, free_pi)
-    choices = options(selected, catalog, free_pi, config.get('piPaidApproved', False))
+    approved = config.get('piPaidApproved', False)
+    choices = options(selected, catalog, free_pi, approved, tokenplan=tokenplan_free(config))
     warnings = [warning for warning in warnings if getattr(warning, 'source', str(warning)) != 'No hay revisión independiente: Programar y Revisar usan el mismo modelo.']
     warnings.extend(config.get('team', {}).get('notices', []))
     roles = {}
@@ -259,7 +283,7 @@ def effective(config, selected, catalog, free_pi):
             if levels and value['effort'] not in levels and (not value['effort'] or levels == ['']):
                 value = {**value, 'effort': recommended_effort(key, levels)}
         if manual and not any(same_model(row, value) and value['effort'] in row['efforts']
-                              and (not row['paid'] or config.get('piPaidApproved', False)) for row in choices):
+                              and (not row['paid'] or consented(row['model'], approved)) for row in choices):
             warnings.append(tr('{papel}: {modelo} ya no está disponible (agente, modelo o esfuerzo); se usa el recomendado y se conserva tu elección.',
                                papel=LABELS[key], modelo=value['model'] or '-'))
             manual = False; value = recommended
@@ -301,9 +325,11 @@ def set_role(config, role, agent, model, effort, *, selected, catalog, free_pi, 
         if agent == 'muse':
             raise TeamError(tr('Muse no tiene receta para este papel.'))
         raise TeamError(tr('Antigravity no tiene receta para este papel.'))
-    if agent == 'pi' and model not in free_pi and not paid_ok:
+    tokenplan = tokenplan_free(config)
+    if agent == 'pi' and paid_model(model, free_pi, tokenplan) and not consented(model, paid_ok):
         raise TeamError(tr('El modelo de pago requiere consentimiento explícito.'))
-    choices = [row for row in options(selected, catalog, free_pi, paid_ok) if not row['paid'] or paid_ok]
+    choices = [row for row in options(selected, catalog, free_pi, paid_ok, tokenplan=tokenplan)
+               if not row['paid'] or consented(row['model'], paid_ok)]
     supported = next((row['efforts'] for row in choices if (row['agent'], row['model']) == (agent, model)), [])
     previous = effective(config, selected, catalog, free_pi)['roles'].get(role, {})
     changed_model = (previous.get('agent'), previous.get('model')) != (agent, model)
