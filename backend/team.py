@@ -65,11 +65,20 @@ def codex_models(catalog):
 
 
 def is_xiaomi_model(model):
-    return model.startswith('xiaomi')
+    """Identify Xiaomi provider IDs for effort handling. Payment exemptions are determined by paid_model."""
+    import native_pi
+
+    provider, separator, _ = model.partition('/')
+    prefix = native_pi.XIAOMI_TOKEN_PLAN_PROVIDER
+    return bool(separator) and (provider == 'xiaomi' or (
+        provider.startswith(prefix) and provider[len(prefix):] in native_pi.XIAOMI_REGIONS
+    ))
 
 
 def pi_efforts(catalog, model):
     if is_xiaomi_model(model):
+        # Pi 1.10.0 CHANGELOG, 1.3.0 Fixed: Xiaomi MiMo models expose only off and high (#10818).
+        # The entry documents the MiMo family as a whole.
         return ['off', 'high']
     return list(PI_EFFORTS) if model in catalog.get('nousEffort', []) else ['']
 
@@ -94,7 +103,7 @@ def tokenplan_free(config):
 
 
 def paid_model(model, free_pi, tokenplan):
-    """Xiaomi MiMo is only paid for its paid API; a ready token plan needs no payment consent."""
+    """A ready Token Plan exempts canonical xiaomi/ catalog IDs from payment consent."""
     return model not in free_pi and not (tokenplan and model.startswith('xiaomi/'))
 
 
@@ -138,6 +147,22 @@ def options(selected, catalog, free_pi, paid_ok, tokenplan=False):
 def recommended_effort(role, supported):
     preferred = (ROLE_EFFORTS[role], 'high', 'medium', 'low', 'none', '')
     return next((effort for effort in preferred if effort in supported), '')
+
+
+def normalize_pi_effort(role, model, effort, supported=None):
+    """Return the role's recommended effort when normalization applies, or the original effort.
+
+    Xiaomi uses its built-in levels when supported is None and replaces any
+    unsupported effort. Other models replace an unsupported effort only when
+    effort is empty or supported == ['']. If supported is falsy after resolving
+    the default, the original effort is returned.
+    """
+    xiaomi = is_xiaomi_model(model)
+    if supported is None and xiaomi:
+        supported = pi_efforts({}, model)
+    if supported and effort not in supported and (not effort or supported == [''] or xiaomi):
+        return recommended_effort(role, supported)
+    return effort
 
 
 def recommend(selected, catalog, free_pi):
@@ -284,11 +309,10 @@ def effective(config, selected, catalog, free_pi):
         manual = bool(stored.get('manual')) and kind(key) in allowed_roles(stored.get('agent'))
         value = {field: stored.get(field, '') for field in ('agent', 'model', 'effort')} if manual else recommended
         if manual and value['agent'] == 'pi':
+            # The catalog decides which free models have levels and can change after the role was saved.
             levels = next((row['efforts'] for row in choices if same_model(row, value)), None)
-            if levels and value['effort'] not in levels and (
-                not value['effort'] or levels == [''] or is_xiaomi_model(value['model'])
-            ):
-                value = {**value, 'effort': recommended_effort(key, levels)}
+            if levels:
+                value['effort'] = normalize_pi_effort(key, value['model'], value['effort'], levels)
         if manual and not any(same_model(row, value) and value['effort'] in row['efforts']
                               and (not row['paid'] or consented(row['model'], approved)) for row in choices):
             warnings.append(tr('{papel}: {modelo} ya no está disponible (agente, modelo o esfuerzo); se usa el recomendado y se conserva tu elección.',

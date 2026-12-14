@@ -229,11 +229,7 @@ def role_commands(key, row, profiles, *, settings_file=None, only_pi=False):
     import team as roles
 
     provider, model = row['model'].split('/', 1)
-    effort = row.get('effort')
-    if roles.is_xiaomi_model(row['model']):
-        supported = roles.pi_efforts({}, row['model'])
-        if effort not in supported:
-            effort = roles.recommended_effort(key, supported)
+    effort = roles.normalize_pi_effort(key, row['model'], row.get('effort'))
     thinking = ['--thinking', effort] if effort else []
     return [wrapped('pi', ['pi', '-p', '--provider', _pi_provider(provider, settings_file), '--model', model, *thinking, '<encargo>'])]
 

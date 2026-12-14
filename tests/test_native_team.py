@@ -306,6 +306,12 @@ class NativeTeamTests(unittest.TestCase):
                     command = native_team.role_commands('simple', row, [])[0]
                     self.assertIn(f'--provider {provider} --model mimo-v2.6-pro --thinking {expected} ', command)
 
+    def test_pi_recipe_does_not_default_to_high_for_a_similar_provider_name(self):
+        row = {'agent': 'pi', 'model': 'xiaomi-preview/mimo-v2.6-pro', 'effort': ''}
+        command = native_team.role_commands('simple', row, [])[0]
+        self.assertIn('--provider xiaomi-preview --model mimo-v2.6-pro ', command)
+        self.assertNotIn('--thinking', command)
+
     def test_pi_code_role_stays_executable_next_to_another_cli(self):
         row = {'agent': 'pi', 'model': 'nous/a:free', 'effort': ''}
         self.assertNotIn('pendiente', native_team.role_commands('code', row, [])[0])
