@@ -859,7 +859,8 @@ def _status(config=None, *, include_usage=True):
                          "menu": native_launcher.inspect_menu(config, AGENTS, Path(__file__).resolve())},
             "memory": memory_info,
             "aiCheck": config.get('aiCheck', {}),
-            "pi": {"providers": native_pi.provider_settings(config), "paidApproved": config.get("piPaidApproved",False),
+            "pi": {"providers": native_pi.provider_settings(config), "paidApproved": native_pi.paid_flags(config),
+                   "xiaomiMode": native_pi.xiaomi_mode(config), "xiaomiRegion": native_pi.xiaomi_region(config),
                    "checks": provider_checks, "model": config.get("piManagedModel",{}).get("model", ""),
                    "catalog": catalog, "nousCatalog": config.get("piNousCatalog",{}), "quota": nous_quota.settings(config),
                    "quotaConnection": nous_quota.connection(config_path()) if native_pi.provider_settings(config)["nous"] else {"connected":False,"detail":tr('Desactivado; datos conservados.')}},
@@ -1099,17 +1100,19 @@ def _main(argv=None):
     context.add_argument('--settings', required=True)
     context.add_argument('--agent', choices=tuple(AGENTS), required=True)
     provider=commands.add_parser('pi-provider',help=tr('Guardar preferencias sin copiar credenciales ni activar pagos sin consentimiento'))
-    provider.add_argument('provider',choices=('xai','nous'));provider.add_argument('enabled',choices=('true','false'))
+    provider.add_argument('provider',choices=native_pi.PI_PROVIDERS);provider.add_argument('enabled',choices=('true','false'))
+    provider.add_argument('--mode',choices=native_pi.XIAOMI_MODES,default=None)
+    provider.add_argument('--region',choices=native_pi.XIAOMI_REGIONS,default=None)
     provider.add_argument('--confirm-paid',action='store_true')
     provider_check=commands.add_parser('pi-provider-check',help=tr('Comprobar autenticación local nativa, sin inferencia'))
-    provider_check.add_argument('provider',choices=('xai','nous'))
+    provider_check.add_argument('provider',choices=native_pi.PI_PROVIDERS)
     quota=commands.add_parser('pi-nous-quota',help=tr('Configurar el RPM oficial conocido y margen compartidos, sin inventar límites'))
     quota.add_argument('--rpm',type=int,required=True);quota.add_argument('--margin',type=int,default=25)
     resume_quota=commands.add_parser('pi-nous-resume',help=tr('Programar nueva admisión con un reset oficial declarado, sin iniciar modelos'))
     resume_quota.add_argument('reset')
     commands.add_parser('pi-nous-refresh',help=tr('Actualizar catálogo público gratuito y declaración Pi, sin autenticación ni inferencia'))
     probe_provider=commands.add_parser('pi-provider-probe',help=tr('Comprobar conexión con una consulta explícita al modelo elegido'))
-    probe_provider.add_argument('provider',choices=('xai','nous'));probe_provider.add_argument('model')
+    probe_provider.add_argument('provider',choices=native_pi.PI_PROVIDERS);probe_provider.add_argument('model')
     commands.add_parser('pi-auth',help=tr('Abrir la interfaz nativa Pi para autenticar de forma segura'))
     pi_model=commands.add_parser('pi-model',help=tr('Guardar el predeterminado Pi desde el catálogo, sin inferencia'))
     pi_model.add_argument('model')
@@ -1200,14 +1203,20 @@ def _main(argv=None):
             if args.command=='pi-provider':
                 if args.enabled=='false':
                     config.setdefault('piProviders',{})[args.provider]=False
-                    if args.provider=='xai':config['piPaidApproved']=False
+                    if args.provider=='xai':native_pi.set_paid(config,'xai',False)
                     save_config(config)
-                native_pi.provider_choice(config,args.provider,args.enabled=='true',args.confirm_paid,settings_file=config_path())
+                native_pi.provider_choice(config,args.provider,args.enabled=='true',args.confirm_paid,settings_file=config_path(),mode=args.mode,region=args.region)
                 save_config(config)
                 if args.provider=='nous' and args.enabled=='true':
                     operation={'nousCatalog':native_pi.refresh_nous(config,settings_file=config_path())}
                     save_config(config)
-                message=tr('Catálogo Nous de precio cero y conexión nativa configurados; autenticación, acceso y cuotas pendientes. No se inició inferencia ni fallback de pago.') if args.provider=='nous' else tr('Preferencia xAI guardada. No se ejecutó inferencia; abre sesiones nuevas para cargar cambios.')
+                if args.provider=='nous':
+                    message=tr('Catálogo Nous de precio cero y conexión nativa configurados; autenticación, acceso y cuotas pendientes. No se inició inferencia ni fallback de pago.')
+                elif args.provider=='xiaomi':
+                    if config.get('team',{}).get('enabled'):manage_component(config,'team','sync')
+                    message=tr('Preferencia Xiaomi MiMo guardada. No se ejecutó inferencia; abre sesiones nuevas para cargar cambios.')
+                else:
+                    message=tr('Preferencia xAI guardada. No se ejecutó inferencia; abre sesiones nuevas para cargar cambios.')
             elif args.command=='pi-provider-probe':
                 inventory,_=mise_inventory();tool=agent_tool('pi',inventory)
                 if tool['installation']!='installed':raise HarnessError(tr('Pi no está instalado.'))
@@ -1251,7 +1260,7 @@ def _main(argv=None):
                 if not native_pi.provider_settings(config)[args.provider]:raise HarnessError(tr('Activa primero ese proveedor.'))
                 inventory,_=mise_inventory();tool=agent_tool('pi',inventory)
                 if tool['installation']!='installed':raise HarnessError(tr('Pi no está instalado.'))
-                record=native_pi.check_provider(tool['binary'],args.provider,config_path())
+                record=native_pi.check_provider(tool['binary'],args.provider,config_path(),config=config)
                 config.setdefault('piProviderChecks',{})[args.provider]={**record,'binary':tool['binary'],'version':tool['version']}
                 save_config(config);message=record['detail']
         elif args.command == 'tool-group':
@@ -1328,13 +1337,13 @@ def _main(argv=None):
                 notes = team.set_roles(config, [('plan', args.plan_agent, args.plan_model, args.plan_effort),
                                         ('review', args.review_agent, args.review_model, args.review_effort)],
                                selected=selected, catalog=catalog, free_pi=free_pi,
-                               paid_ok=config.get('piPaidApproved', False))
+                               paid_ok=native_pi.paid_flags(config))
                 message = ' '.join([tr('Papeles guardados.'), *notes])
             elif args.command == 'team-set':
                 selected, catalog, free_pi = team_context(config)
                 notes = team.set_role(config, args.role, args.agent, args.model, args.effort,
                               selected=selected, catalog=catalog, free_pi=free_pi,
-                              paid_ok=config.get('piPaidApproved', False))
+                              paid_ok=native_pi.paid_flags(config))
                 message = ' '.join([tr('Papel guardado.'), *notes])
             elif args.command == 'team-recommend':
                 team.reset(config)
