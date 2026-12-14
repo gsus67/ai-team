@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import native_pi
 import native_team
 import team
 import harness
@@ -323,7 +324,7 @@ class TeamTests(unittest.TestCase):
         # xiaomi-token-plan-<region>/ IDs are synthetic inputs for the provider boundary.
         # native_pi.model_catalog requests catalog_providers=("xai", "xiaomi").
         models = tuple(f'{provider}/{model}' for provider in ('xiaomi', 'xiaomi-token-plan-sgp')
-                       for model in ('mimo-v2.6-pro', 'mimo-v2.6-flash', 'mimo-v2.6-pro-ultraspeed'))
+                       for model in native_pi.XIAOMI_MODELS)
         catalog = {'pi': [{'id': model} for model in models]}
         options = team.effective({}, {'pi'}, catalog, [])['options']
         self.assertEqual([row['model'] for row in options], list(models))
