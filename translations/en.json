@@ -335,6 +335,7 @@
   "No se permite --worktree con la política de contexto activa.": "--worktree is not allowed while the context policy is active.",
   "Idioma": "Language",
   "Idioma guardado.": "Language saved.",
+  "No se pudo restaurar la instalación anterior de ECC; sigue en {ruta}.": "The previous ECC installation could not be restored; it is kept at {ruta}.",
   "La configuración de --settings debe ser un objeto JSON.": "The --settings configuration must be a JSON object.",
   "Otra operación de AI Team está modificando la configuración; inténtalo de nuevo en unos segundos.": "Another AI Team operation is changing the settings; try again in a few seconds.",
   "Indica un reset oficial UTC vigente; no se inventa un tiempo de espera.": "Enter a current official UTC reset; no wait time will be invented.",
