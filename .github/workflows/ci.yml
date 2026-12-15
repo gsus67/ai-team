@@ -42,6 +42,7 @@ jobs:
           - name: Fedora 44
             image: fedora:44
             install: dnf -y install make git python3 nodejs
+            require_node_ts: "1"  # el nodejs de Fedora debe importar .ts (22.18+): si no, los tests de Pi fallan
           - name: Debian 13
             image: debian:13
             install: apt-get update && apt-get install -y --no-install-recommends make git python3 nodejs ca-certificates
@@ -62,6 +63,8 @@ jobs:
           XDG_STATE_HOME: /tmp/ai-team-ci/state
           XDG_CACHE_HOME: /tmp/ai-team-ci/cache
           NOUS_TEST_TIMEOUT: "3"
+          # Debian 13 trae Node 20 y sigue saltando esos tests; en Fedora son obligatorios.
+          AI_TEAM_REQUIRE_NODE_TS: ${{ matrix.require_node_ts }}
         run: mkdir -p "$HOME" && make check-core
 
   core-ubuntu:
