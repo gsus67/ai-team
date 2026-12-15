@@ -6,6 +6,7 @@ from i18n import tr
 
 import argparse
 import contextlib
+import copy
 import fcntl
 from datetime import datetime, timezone
 from contextlib import contextmanager
@@ -154,7 +155,43 @@ def config_lock(timeout=None, interval=0.1):
         os.close(descriptor)
 
 
+class _Loaded(dict):
+    """Settings as read from disk; `base` is what this process has already applied, so a save writes only its own changes."""
+    base = None
+
+
+_ABSENT = object()
+
+
+def _merge_changes(base, new, fresh):
+    """Three-way merge: keep what other processes saved, apply only what `new` changed with respect to `base`."""
+    if new == base:
+        return fresh
+    if isinstance(base, dict) and isinstance(new, dict) and isinstance(fresh, dict):
+        merged = dict(fresh)
+        for key in {*base, *new}:
+            if key not in new:
+                merged.pop(key, None)
+            elif key not in base:
+                merged[key] = new[key]
+            else:
+                value = _merge_changes(base[key], new[key], fresh.get(key, _ABSENT))
+                if value is _ABSENT:
+                    merged.pop(key, None)
+                else:
+                    merged[key] = value
+        return merged
+    return new
+
+
 def load_config():
+    value = _read_config()
+    loaded = _Loaded(value)
+    loaded.base = copy.deepcopy(value)
+    return loaded
+
+
+def _read_config():
     path = config_path()
     if path.is_symlink():
         raise HarnessError(tr('La configuración no puede ser un enlace simbólico.'))
@@ -233,14 +270,19 @@ def save_config(value):
     temporary = None
     try:
         with config_lock():
+            # Re-read under the lock: concurrent commands only lose what they changed themselves.
+            base = getattr(value, 'base', None)
+            document = _merge_changes(base, value, _read_config()) if base is not None else value
             with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".settings-", delete=False) as output:
                 temporary = Path(output.name)
                 os.chmod(temporary, 0o600)
-                json.dump(value, output, ensure_ascii=False, indent=2)
+                json.dump(document, output, ensure_ascii=False, indent=2)
                 output.write("\n")
                 output.flush()
                 os.fsync(output.fileno())
             os.replace(temporary, path)
+            if base is not None:
+                value.base = copy.deepcopy(value)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -1162,7 +1204,6 @@ def _main(argv=None):
         import context_state
         return context_state.main([args.command.removeprefix('context-'), *(['--instance', args.instance] if args.instance else [])])
     operation = {}
-    command_lock = contextlib.ExitStack()
     try:
         if args.command == 'catalog-context':
             try:
@@ -1176,8 +1217,7 @@ def _main(argv=None):
                 report = shared_memory.diagnose(base, args.agent)
             print(json.dumps(report, ensure_ascii=False))
             return 0 if report['usable']['ok'] else 1
-        if args.command != 'status':
-            command_lock.enter_context(config_lock())  # one read-modify-write of settings.json at a time
+        # No lock is held while a command runs: save_config re-reads and merges under a short lock.
         config = load_config()
         message = ""
         if args.command == 'set-language':
@@ -1552,8 +1592,6 @@ def _main(argv=None):
         return failure(tr('La respuesta o configuración del gestor nativo no es compatible. No se marcará la conexión como comprobada.'), operation)
     except (HarnessError, team.TeamError, native_plugins.PluginError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         return failure(error, operation)
-    finally:
-        command_lock.close()
 
 
 if __name__ == "__main__":
