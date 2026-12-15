@@ -121,7 +121,7 @@ def _destination(value):
     return folder
 
 
-def prune(folder,runtime,target_id,keep,newest):
+def prune(folder,runtime,target_id,keep,newest,errors=None):
     candidates=[*folder.glob('ai-team-memory-*.zip')]
     if len(candidates)>1000:raise BackupError(tr('Demasiados archivos para aplicar retención; se conservan.'))
     valid=[]
@@ -140,7 +140,8 @@ def prune(folder,runtime,target_id,keep,newest):
         try:  # one unreadable or unremovable copy must not stop the rest of the retention
             if memory_archive.digest(memory_archive.read_file(path,memory_archive.MAX_BYTES+4*1024*1024))==fingerprint:
                 path.unlink();removed+=1
-        except (OSError,memory_archive.ArchiveError):continue
+        except (OSError,memory_archive.ArchiveError) as error:
+            if errors is not None:errors.append(str(error))
     return removed
 
 
@@ -178,7 +179,11 @@ def run(config,runtime,scheduled=False):
             save_state({**current,'retentionError':result['warning']})
             return result
         try:
-            result['removedBackups']=prune(folder,runtime,value['targetId'],value['keep'],Path(result['file']))
+            failures=[]
+            result['removedBackups']=prune(folder,runtime,value['targetId'],value['keep'],Path(result['file']),failures)
+            if failures:
+                result['warning']=tr('La copia está verificada; no se pudieron borrar algunas copias anteriores.')
+                save_state({**current,'retentionError':'; '.join(failures[:3])})
         except (OSError,memory_archive.ArchiveError) as error:
             result['warning']=tr('La copia está verificada; la retención quedó pendiente.')
             save_state({**current,'retentionError':str(error)})
