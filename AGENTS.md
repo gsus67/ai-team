@@ -153,6 +153,16 @@ Trabajar en este repositorio. Leer [README.md](README.md),
 función → responsable existente → integración mínima antes de ampliar funciones.
 Orden: panel, CLI/Superpowers, memoria, recuperación, mantenimiento, secundarios.
 
+Interfaz web local (`bin/ai-team web`, `backend/web_local.py`): cliente fino de
+`harness.py`, solo `127.0.0.1`, apagada por defecto, sin servicio residente ni
+dependencias; cambios en ella mantienen auth, CSRF, Host/Origin y CSP, y siguen
+la tabla cerrada de acciones. WSL2 (`backend/wsl_host.py`) solo se detecta:
+queda «no verificado» hasta una prueba real; sin tocar Firewall, `.wslconfig` ni sudo.
+
+`make check-core` (validador omitido sin omarchy + tests, sin qmllint ni smoke
+Wayland) es lo que corre el CI en Fedora, Debian y Ubuntu, junto con gitleaks y
+`ruff check --select S`. Ejecutarlo también al tocar el núcleo sin escritorio.
+
 Ejecutar `make check` después de cambios relevantes: validador, unittest,
 qmllint y smoke Wayland. Preferencias, HOME/XDG y datos gráficos temporales;
 detectar no debe instalar ni iniciar inferencia. `make test` tiene salida breve
