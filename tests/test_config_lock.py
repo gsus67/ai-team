@@ -209,5 +209,67 @@ class ConfigLockTests(unittest.TestCase):
         self.assertTrue(harness.config_path().exists())
 
 
+    def test_two_processes_creating_the_same_section_keep_both_records(self):
+        import harness
+        harness.save_config(harness.load_config())
+        first, second = harness.load_config(), harness.load_config()
+        first['catalogInstalls'] = {'rg': {'deps': []}}
+        second['catalogInstalls'] = {'jq': {'deps': []}}
+        harness.save_config(first)
+        harness.save_config(second)
+        saved = json.loads(harness.config_path().read_text())
+        self.assertEqual(set(saved['catalogInstalls']), {'rg', 'jq'})
+
+    def test_merge_creates_missing_sections_recursively(self):
+        import harness
+        merged = harness._merge_changes({}, {'catalogInstalls': {'jq': {'deps': []}}}, {'catalogInstalls': {'rg': {'deps': []}}})
+        self.assertEqual(set(merged['catalogInstalls']), {'rg', 'jq'})
+        self.assertEqual(harness._merge_changes({}, {'team': {}}, {}), {'team': {}})
+
+    def test_team_roles_and_receipts_are_replaced_as_a_whole(self):
+        import harness
+        base = {'team': {'roles': {'code': {'agent': 'claude', 'model': 'opus', 'effort': 'high', 'manual': True}}},
+                'memory': {'codex': {'id': 'a', 'version': '1', 'digest': 'x', 'home': '/h', 'checkedAt': '1'}}}
+        fresh = json.loads(json.dumps(base))
+        fresh['team']['roles']['code'] = {'agent': 'codex', 'model': 'gpt', 'effort': 'low', 'manual': True}
+        fresh['memory']['codex'] = {'id': 'b', 'version': '2', 'digest': 'y', 'home': '/h', 'checkedAt': '2'}
+        new = json.loads(json.dumps(base))
+        new['team']['roles']['code']['model'] = 'sonnet'
+        new['memory']['codex']['checkedAt'] = '3'
+        import harness as h
+        merged = h._merge_changes(base, new, fresh)
+        self.assertEqual(merged['team']['roles']['code'], {'agent': 'claude', 'model': 'sonnet', 'effort': 'high', 'manual': True})
+        self.assertEqual(merged['memory']['codex'], new['memory']['codex'])
+        untouched = h._merge_changes(base, base, fresh)
+        self.assertEqual(untouched['team']['roles']['code']['agent'], 'codex')
+
+    def test_set_agents_does_not_reconnect_what_another_process_disabled_during_install(self):
+        import harness
+        config = harness.load_config()
+        config['memoryEnabled'] = True
+        harness.save_config(config)
+        config = harness.load_config()
+        seen = []
+
+        def install(agent, action):
+            other = harness.load_config()
+            other['memoryEnabled'] = False
+            harness.save_config(other)
+            return {'changed': True}
+
+        def manage(config, key, action, **kwargs):
+            seen.append((key, config.get(key + 'Enabled')))
+
+        with patch.object(harness, 'mise_inventory', return_value=({}, '')), \
+                patch.object(harness, 'agent_tool', return_value={'installation': 'missing'}), \
+                patch.object(harness, 'manage_agent_runtime', side_effect=install), \
+                patch.object(harness, 'manage_component', side_effect=manage), \
+                patch.object(harness, 'sync_launcher_menu'):
+            harness.select_agents(config, {'codex'})
+        self.assertIn(('memory', False), seen)
+        self.assertNotIn(('memory', True), seen)
+        self.assertIs(json.loads(harness.config_path().read_text())['memoryEnabled'], False)
+
+
 if __name__ == '__main__':
     unittest.main()
