@@ -50,6 +50,7 @@ SNAPSHOT_TTL = 2.0
 START_TIMEOUT = 8.0
 ACTION_GRACE = 5.0  # al parar, tiempo que se espera a una acción en curso antes de terminar su grupo de procesos
 TERM_WAIT = 3.0  # y lo que se espera tras SIGTERM antes de SIGKILL
+KILL_WAIT = 2.0  # y lo que se espera a que el grupo quede vacío tras SIGKILL
 STOP_TIMEOUT = 15.0  # `stop` espera al servidor: ACTION_GRACE + TERM_WAIT + holgura
 COOKIE = 'aiteam_session'  # prefijo: la cookie lleva el puerto, porque las cookies no se aíslan por puerto
 CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -439,24 +440,40 @@ class Server(ThreadingHTTPServer):
             try:
                 out, err = child.communicate(timeout=setup_wizard.STEP_TIMEOUT_SECONDS)
             except subprocess.TimeoutExpired:
-                self._terminate(child)
                 raise subprocess.TimeoutExpired(command, setup_wizard.STEP_TIMEOUT_SECONDS) from None
             return subprocess.CompletedProcess(command, child.returncode, out, err)
         finally:
-            with self._children_lock:
-                self._children.discard(child)
-            child.wait()
+            # el bloqueo se libera al volver: ningún proceso del grupo puede seguir vivo (los nietos no lo heredan)
+            try:
+                self._terminate(child)
+            finally:
+                with self._children_lock:
+                    self._children.discard(child)
+
+    @staticmethod
+    def _group_alive(pgid):
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
 
     @staticmethod
     def _terminate(child):
-        """SIGTERM al grupo del hijo, SIGKILL si no acaba, y lo recoge."""
-        for number, wait in ((signal.SIGTERM, TERM_WAIT), (signal.SIGKILL, None)):
-            if child.poll() is not None:
+        """Deja vacío el grupo del hijo: SIGTERM, SIGKILL al grupo entero si sigue vivo, y recoge al líder."""
+        pgid = child.pid
+        for number, wait in ((signal.SIGTERM, TERM_WAIT), (signal.SIGKILL, KILL_WAIT)):
+            child.poll()  # recoge al líder, que de otro modo cuenta como miembro del grupo
+            if not Server._group_alive(pgid):
                 break
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(child.pid, number)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.wait(wait)
+                os.killpg(pgid, number)
+            deadline = now() + wait
+            while now() < deadline:
+                child.poll()
+                if not Server._group_alive(pgid):
+                    break
+                time.sleep(0.02)
         child.wait()
 
     def drain(self, grace=ACTION_GRACE):
@@ -472,7 +489,7 @@ class Server(ThreadingHTTPServer):
         for thread in terminators:
             thread.start()
         for thread in terminators:
-            thread.join(TERM_WAIT + 2)
+            thread.join(TERM_WAIT + KILL_WAIT + 1)
         deadline = now() + 2
         while self.state.busy and now() < deadline:
             time.sleep(0.05)

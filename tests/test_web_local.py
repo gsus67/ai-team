@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -671,6 +672,71 @@ class ShutdownTests(WebCase):
         self.assertFalse(result['data']['ok'])
         with lease(self.root / 'action.lock', exclusive=True):
             pass  # y solo entonces el bloqueo queda libre
+
+    def stubborn_grandchild(self):
+        """El harness lanza un nieto que ignora SIGTERM (sin el descriptor del bloqueo) y se queda dormido."""
+        pidfile = self.root / 'grandchild.pid'
+        self.sleeper.write_text(
+            'import signal, subprocess, sys, time\n'
+            'code = "import os, signal, time\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\n'
+            f'open({str(pidfile)!r}, \'w\').write(str(os.getpid()))\\ntime.sleep(60)"\n'
+            'subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n'
+            '                 stderr=subprocess.DEVNULL, close_fds=True)\n'
+            'time.sleep(60)\n')
+        return pidfile
+
+    def wait_for_pid(self, pidfile):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if pidfile.exists() and pidfile.read_text():
+                pid = int(pidfile.read_text())
+                self.addCleanup(self.kill_quietly, pid)
+                return pid
+            time.sleep(0.05)
+        self.fail('el nieto no arrancó')
+
+    @staticmethod
+    def kill_quietly(pid):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+    @staticmethod
+    def is_gone(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    def test_stop_kills_a_grandchild_that_ignores_sigterm_before_the_lock_is_released(self):
+        pid = self.wait_for_pid_after(self.stubborn_grandchild())
+        self.assertFalse(self.is_gone(pid))
+        with self.assertRaises(web_local.BusyError), lease(self.root / 'action.lock', exclusive=True):
+            pass
+        self.server.shutdown_and_close()
+        self.server.drain(grace=0.3)
+        self.thread.join(20)
+        self.assertFalse(self.thread.is_alive())
+        self.assertTrue(self.is_gone(pid))  # SIGKILL al grupo entero, no solo al líder
+        self.assertEqual(self.state.busy, 0)
+        with lease(self.root / 'action.lock', exclusive=True):
+            pass
+
+    def test_the_step_timeout_also_kills_a_grandchild_that_ignores_sigterm(self):
+        pidfile = self.stubborn_grandchild()
+        with patch.object(web_local.setup_wizard, 'STEP_TIMEOUT_SECONDS', 1), patch.object(web_local, 'TERM_WAIT', 0.3):
+            thread, result = self.action_in_thread()
+            pid = self.wait_for_pid(pidfile)
+            thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(self.is_gone(pid))
+        self.assertFalse(result['data']['ok'])
+        with lease(self.root / 'action.lock', exclusive=True):
+            pass
+
+    def wait_for_pid_after(self, pidfile):
+        self.thread, _ = self.action_in_thread()
+        return self.wait_for_pid(pidfile)
 
     def test_drain_waits_for_a_short_action_without_killing_it(self):
         self.sleeper.write_text('import json\nprint(json.dumps({"ok": True, "message": "Hecho."}))\n')
