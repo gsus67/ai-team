@@ -55,6 +55,17 @@ Available flags: `--agents`, `--default`, `--goals`, `--team recommended|keep`, 
 
 The wizard only reports missing CLIs or profiles; it never installs CLIs or creates accounts. Sign in with each CLI or `python3 backend/harness.py authenticate-profile <id>`, and configure backups or advanced context settings with `memory-configure` and `context-set`. Changes take effect in new sessions.
 
+## Local web UI (optional)
+
+```sh
+bin/ai-team web start     # prints the local address and a single-use access code
+bin/ai-team web status
+bin/ai-team web open      # also opens the default browser
+bin/ai-team web stop      # revokes every session; no process is left
+```
+
+Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST. Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It does not open terminals, sign in accounts, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
+
 ## Use
 
 1. Click the bar icon and select your agents. Finish each login in **Settings** if needed.

@@ -1037,6 +1037,9 @@ def main(argv=None):
         if arguments[:1] == ['setup']:
             import setup_wizard
             return setup_wizard.main(arguments[1:])
+        if arguments[:1] == ['web']:
+            import web_local  # on demand: the local web server is never resident
+            return web_local.main(arguments[1:])
         return _main(argv)
 
 
@@ -1187,6 +1190,8 @@ def _main(argv=None):
     language_parser = commands.add_parser('set-language', help=tr('Guardar el idioma del panel'))
     language_parser.add_argument('language', choices=('system', 'es', 'en'))
     commands.add_parser('setup', help=tr('Asistente de configuración por terminal de AI Team'))
+    web = commands.add_parser('web', help=tr('Interfaz web local segura: start, stop, status u open'))
+    web.add_argument('action', choices=('start', 'stop', 'status', 'open'))
     args = parser.parse_args(argv)
     if args.command in ('context-checkpoint', 'context-brief', 'context-precompact'):
         import context_state

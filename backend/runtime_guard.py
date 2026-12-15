@@ -31,7 +31,7 @@ def lease(path, *, exclusive=False, inherit=False, wait=False):
             raise BusyError(tr('Hay una sesión o actualización activa. Espera a que termine y reintenta; no se cerrará ninguna sesión.')) from error
         if inherit:
             os.set_inheritable(fd, True)
-        yield
+        yield fd
     finally:
         os.close(fd)
 

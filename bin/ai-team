@@ -1,0 +1,4 @@
+#!/bin/sh
+# Atajo de la CLI de AI Team: ai-team web start|stop|status|open, ai-team setup, ...
+here=$(dirname "$(readlink -f "$0")")
+exec python3 "$here/../backend/harness.py" "$@"

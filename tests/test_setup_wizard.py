@@ -248,6 +248,26 @@ class SetupWizardRunStepTests(unittest.TestCase):
         self.assertEqual(result['error'], '')
         self.assertEqual(result['data'], {'a': 1})
 
+    def test_a_timed_out_step_never_leaks_its_command_or_restore_token(self):
+        import setup_wizard
+
+        token = 'a1' * 32
+
+        def fake_runner(command):
+            raise subprocess.TimeoutExpired(command, 180)
+
+        result = setup_wizard.run_step(['memory-restore', '/x/ai-team-memory.zip', token], runner=fake_runner)
+        self.assertFalse(result['ok'])
+        self.assertNotIn(token, result['error'])
+        self.assertNotIn('harness.py', result['error'])
+
+    def test_the_step_deadline_outlasts_every_internal_operation(self):
+        import harness
+        import setup_wizard
+
+        self.assertGreater(setup_wizard.STEP_TIMEOUT_SECONDS, 3 * harness.BACKEND_OPERATION_TIMEOUT_SECONDS)
+        self.assertGreater(setup_wizard.STEP_TIMEOUT_SECONDS, harness.VERSION_PROBE_TIMEOUT_SECONDS)
+
     def test_run_step_ok_false_returns_error(self):
         import setup_wizard
 

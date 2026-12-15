@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
+header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+.bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.muted { color: GrayText; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
+.row .grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+button, select, input { font: inherit; color: inherit; background: ButtonFace; border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas); border-radius: 0.4rem; padding: 0.3rem 0.7rem; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid AccentColor; outline-offset: 2px; }
+progress { width: 6rem; }
+#status { margin: 0.75rem 0; min-height: 1.4rem; padding: 0.3rem 0.6rem; border-radius: 0.4rem; background: color-mix(in srgb, CanvasText 8%, Canvas); }
+#status.error { background: color-mix(in srgb, Mark 40%, Canvas); }
+.login { max-width: 22rem; margin: 4rem auto; display: flex; flex-direction: column; gap: 0.75rem; }
+.login input { font-size: 1.4rem; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; }

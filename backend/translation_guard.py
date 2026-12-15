@@ -138,7 +138,7 @@ def sources(root):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'tr' and node.args and isinstance(node.args[0], ast.Constant):
                 keys.add(node.args[0].value)
-    for path in qml_sources(root):
+    for path in [*qml_sources(root), *sorted((root / 'web').glob('*.js'))]:
         for match in re.finditer(r'\btr\(\s*("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')', path.read_text()):
             keys.add(ast.literal_eval(match[1]))
     return keys
