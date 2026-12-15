@@ -210,7 +210,7 @@ def update(key):
     previous=agent_runtime.fingerprint(current['binary'])
     mise=native_tools.shutil.which('mise')
     if not mise:raise CatalogError(tr('mise no está disponible.'))
-    result=subprocess.run([mise,'upgrade','--global','--no-prune',row['mise']],cwd=Path.home(),
+    result=subprocess.run([mise,'upgrade','--global','--no-prune',row['mise']],cwd=Path.home(),env=native_plugins.mise_env(),
                           capture_output=True,text=True,timeout=180)
     if result.returncode:raise CatalogError(tr('mise no completó la actualización; comprueba antes de reintentar.'))
     inventory,warning=native_tools.mise_inventory()

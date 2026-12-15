@@ -25,6 +25,14 @@ class PluginError(Exception):
     pass
 
 
+def mise_env():
+    """Environment for mise installs: keeps the user's minimum release age unless AI_TEAM_ALLOW_FRESH_RELEASES=1 opts out."""
+    environment = dict(os.environ)
+    if environment.get('AI_TEAM_ALLOW_FRESH_RELEASES') == '1':
+        environment['MISE_MINIMUM_RELEASE_AGE'] = '0'
+    return environment
+
+
 def agent_home(agent):
     if agent == "antigravity":
         import native_antigravity

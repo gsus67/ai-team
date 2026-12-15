@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,21 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(self.args[0][0], ['/native/mise', 'use', '--global', '--quiet', 'codex'])
         self.assertEqual(self.args[0][1]['cwd'], self.root)
         self.assertFalse((self.root / '.codex').exists())
+
+    def test_release_age_protection_is_kept_unless_explicitly_opted_out(self):
+        self.original_run = subprocess.run
+        for optin, expected in ((None, 'keep'), ('1', '0')):
+            self.args.clear(); shutil.rmtree(self.root / 'mise', ignore_errors=True); self.install('1.2.3')
+            environment = {k: v for k, v in os.environ.items() if k != 'MISE_MINIMUM_RELEASE_AGE'}
+            environment['MISE_MINIMUM_RELEASE_AGE'] = '7d'
+            if optin:
+                environment['AI_TEAM_ALLOW_FRESH_RELEASES'] = optin
+            with self.subTest(optin=optin), patch.dict(os.environ, environment, clear=True), \
+                    patch.object(agent_runtime.shutil, 'which', return_value='/native/mise'), \
+                    patch.object(agent_runtime.subprocess, 'run', side_effect=self.runner):
+                self.operate('update')
+            sent = self.args[0][1]['env']['MISE_MINIMUM_RELEASE_AGE']
+            self.assertEqual(sent, '7d' if expected == 'keep' else '0')
 
     def test_update_retains_old_executable_and_requests_no_prune(self):
         old = self.install('1.2.3'); original = old.read_bytes(); self.original_run = subprocess.run

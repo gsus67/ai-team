@@ -308,6 +308,15 @@ class LocalCatalogTests(unittest.TestCase):
         value['localToolsSettings']={'defaults':{'rg':'invalid'}};harness.save_config(value)
         with self.assertRaises(native_plugins.PluginError):harness.load_config()
 
+    def test_tool_update_uses_mise_env_so_minimum_release_age_is_kept_unless_opted_out(self):
+        binary=self.binary()
+        inventory={'ripgrep':[{'active':True,'installed':True,'install_path':str(self.root),'version':'15.2.0'}]}
+        for allow,expected in (({},'7d'),({'AI_TEAM_ALLOW_FRESH_RELEASES':'1'},'0')):
+            with patch.dict(os.environ,{'MISE_MINIMUM_RELEASE_AGE':'7d',**allow}), \
+                 patch.object(catalog.native_tools,'mise_inventory',return_value=(inventory,'')), patch.object(catalog.native_tools.shutil,'which',side_effect=lambda n:str(binary) if n=='rg' else '/native/mise' if n=='mise' else None), patch.object(catalog.subprocess,'run',return_value=subprocess.CompletedProcess([],0,'','')) as run, patch.object(catalog,'probe',return_value={'binary':str(binary),'version':'15.2.0'}):
+                catalog.update('rg')
+                self.assertEqual(run.call_args.kwargs['env']['MISE_MINIMUM_RELEASE_AGE'],expected)
+
     def test_tool_update_reuses_mise_no_prune_and_checks_actual_binary(self):
         binary=self.binary()
         inventory={'ripgrep':[{'active':True,'installed':True,'install_path':str(self.root),'version':'15.2.0'}]}

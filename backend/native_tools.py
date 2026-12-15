@@ -91,7 +91,7 @@ def ensure_mise(tool_name, binary_name=None):
         raise native_plugins.PluginError(tr('mise no está disponible para instalar la dependencia necesaria.'))
     try:
         result = subprocess.run([mise, 'use', '--global', '--quiet', f'{tool_name}@latest'], cwd=Path.home(),
-                                env={**os.environ, 'MISE_MINIMUM_RELEASE_AGE': '0'},
+                                env=native_plugins.mise_env(),
                                 text=True, capture_output=True, timeout=180)
     except subprocess.TimeoutExpired as error:
         raise native_plugins.PluginError(tr('La instalación de la dependencia no terminó a tiempo; comprueba antes de reintentar.')) from error

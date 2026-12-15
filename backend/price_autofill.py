@@ -6,6 +6,7 @@ source the chief reported so it can be checked.
 """
 
 from datetime import datetime, timezone
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -83,7 +84,8 @@ def extract(output):
     return {}
 
 
-def run(config, snapshot):
+def run(config, snapshot, lock=None):
+    """``lock`` (a context-manager factory) wraps only the final read-modify-write of the price table."""
     result = {'agent': '', 'at': datetime.now(timezone.utc).isoformat(), 'filled': [], 'pending': [], 'error': ''}
     try:
         row = chief(config, snapshot)
@@ -120,6 +122,7 @@ def run(config, snapshot):
     if not proposals:
         result['error'] = tr('La IA jefe no devolvió precios legibles; no se cambió nada.')
         return result
-    result['filled'] = price_table.apply_proposals(proposals)
-    result['pending'] = [entry['model'] for entry in price_table.rows() if price_table.unpriced(entry)]
+    with (lock or contextlib.nullcontext)():  # apply_proposals reloads the table, so a concurrent price-save is kept
+        result['filled'] = price_table.apply_proposals(proposals)
+        result['pending'] = [entry['model'] for entry in price_table.rows() if price_table.unpriced(entry)]
     return result

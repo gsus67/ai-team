@@ -65,6 +65,21 @@ def sync_folders(*paths):
         raise UpdateError(tr('No se confirmó la persistencia de la sustitución; se recuperará la versión anterior.'))
 
 
+def restore_runtime(prefix, previous, rejected):
+    """Put the previous runtime back at `prefix`; if that is impossible say where it is kept."""
+    try:
+        if not previous.exists():
+            return  # the original was never moved aside: nothing to put back
+        if prefix.exists():
+            try:
+                os.rename(prefix, rejected)
+            except OSError:
+                shutil.rmtree(prefix)  # the rejected candidate was staged by this update and is disposable
+        os.rename(previous, prefix)
+    except OSError as error:
+        raise UpdateError(tr('No se pudo restaurar la instalación anterior de ECC; sigue en {ruta}. Causa: {causa}', ruta=str(previous), causa=error)) from error
+
+
 def memory_update():
     current = shared_memory.inspect_runtime()
     if not current['installed']:
@@ -82,10 +97,12 @@ def memory_update():
     store = shared_memory.data_root() / 'memory'
     with runtime_guard.lease(runtime_guard.memory_lock(store), exclusive=True), memory_backups.lock():
         runtime_guard.assert_idle('memory')
-        latest = metadata('https://registry.npmjs.org/ecc-universal/latest')
-        target = latest.get('version')
-        if (latest.get('name') != shared_memory.PACKAGE or latest.get('license') != 'MIT'
-                or native_plugins.normalize_repo(latest.get('repository', {}).get('url')) != 'affaan-m/ECC'):
+        # Only the version this plugin release pins and verified (the same one a fresh install uses), never `latest`.
+        target = shared_memory.VERSION
+        published = metadata(f'https://registry.npmjs.org/{shared_memory.PACKAGE}/{target}')
+        if (published.get('name') != shared_memory.PACKAGE or published.get('license') != 'MIT'
+                or native_plugins.normalize_repo(published.get('repository', {}).get('url')) != 'affaan-m/ECC'
+                or published.get('version') != target):
             raise UpdateError(tr('La publicación npm no confirmó origen y licencia oficiales.'))
         if version(target) <= version(current['version']):
             with tempfile.TemporaryDirectory(prefix='ai-team-update-probe-') as temporary:
@@ -114,8 +131,8 @@ def memory_update():
             if shared_memory.inspect_runtime()['digest'] != current['digest'] or memory_archive.collect(store) != files:
                 raise UpdateError(tr('La instalación o memoria cambió durante la preparación; reintenta.'))
             previous = folder / 'previous-runtime'
-            os.rename(prefix, previous)
             try:
+                os.rename(prefix, previous)
                 os.rename(staged, prefix)
                 installed = shared_memory.inspect_runtime()
                 if installed['digest'] != candidate['digest'] or installed['version'] != target:
@@ -126,10 +143,8 @@ def memory_update():
                                         'previousVersion': current['version'], 'version': target,
                                         'previousDigest': current['digest'], 'digest': installed['digest'],
                                         'recovery': str(folder), 'memoryCount': len(files)})
-            except Exception:
+            except BaseException:
                 # Data were only read/validated. Never roll back another writer's data.
-                if prefix.exists():
-                    os.rename(prefix, folder / 'rejected-runtime')
-                os.rename(previous, prefix)
+                restore_runtime(prefix, previous, folder / 'rejected-runtime')
                 raise
         return result

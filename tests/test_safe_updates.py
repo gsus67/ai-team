@@ -29,6 +29,7 @@ class SafeUpdatesTests(unittest.TestCase):
         self.metadata = {'name': 'ecc-universal', 'version': '2.2.4', 'license': 'MIT',
                          'repository': {'url': 'git+https://github.com/affaan-m/ECC.git'}}
         for mocked in (patch.object(updates, 'metadata', return_value=self.metadata),
+                       patch.object(shared_memory, 'VERSION', '2.2.4'),
                        patch.object(runtime_guard, 'assert_idle'), patch.object(shared_memory, 'probe'),
                        patch.object(shared_memory.system_tools, 'node_binary', return_value='/fixture/node')):
             mocked.start(); self.addCleanup(mocked.stop)
@@ -74,6 +75,7 @@ class SafeUpdatesTests(unittest.TestCase):
 
     def test_current_version_is_verified_noop_without_install_or_recovery(self):
         self.metadata['version'] = '2.2.3'
+        shared_memory.VERSION = '2.2.3'
         before = shared_memory.inspect_runtime()['digest']
         with patch.object(updates.subprocess, 'run') as run:
             result = updates.memory_update()
@@ -99,6 +101,63 @@ class SafeUpdatesTests(unittest.TestCase):
             with self.assertRaises(shared_memory.MemoryError):updates.memory_update()
         self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
         self.assertFalse((shared_memory.data_root() / 'memory').exists())
+
+    def test_update_targets_only_the_pinned_version_never_latest(self):
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm) as run:
+            updates.memory_update()
+        self.assertEqual(updates.metadata.call_args.args[0], 'https://registry.npmjs.org/ecc-universal/2.2.4')
+        self.assertIn('ecc-universal@2.2.4', run.call_args.args[0])
+
+    def test_metadata_for_another_version_than_the_pinned_one_is_rejected_before_npm(self):
+        self.metadata['version'] = '9.9.9'
+        with patch.object(updates.subprocess, 'run') as run:
+            with self.assertRaises(updates.UpdateError):updates.memory_update()
+        run.assert_not_called()
+        self.assertEqual(shared_memory.inspect_runtime()['version'], '2.2.3')
+
+    def test_rollback_still_restores_original_when_the_rejected_runtime_cannot_be_moved(self):
+        before = shared_memory.inspect_runtime()['digest']
+        shared_memory.probe.side_effect = [None, shared_memory.MemoryError('synthetic final probe failure')]
+        real_rename = os.rename
+        def rename(source, target):
+            if Path(target).name == 'rejected-runtime':raise OSError('synthetic')
+            return real_rename(source, target)
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(shared_memory.MemoryError):updates.memory_update()
+        self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
+
+    def test_failed_rollback_reports_where_the_previous_runtime_is_kept(self):
+        shared_memory.probe.side_effect = [None, shared_memory.MemoryError('synthetic final probe failure')]
+        real_rename = os.rename
+        def rename(source, target):
+            if Path(source).name == 'previous-runtime':raise OSError('synthetic')
+            return real_rename(source, target)
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(updates.UpdateError) as caught:updates.memory_update()
+        self.assertIn('previous-runtime', str(caught.exception))
+        self.assertIn('synthetic', str(caught.exception))
+        self.assertTrue(any((shared_memory.data_root() / 'recovery').glob('ecc-*/previous-runtime/node_modules')))
+
+    def test_failure_while_moving_the_current_runtime_aside_restores_it(self):
+        before = shared_memory.inspect_runtime()['digest']
+        real_rename = os.rename
+        def rename(source, target):
+            real_rename(source, target)
+            if Path(target).name == 'previous-runtime':raise OSError('synthetic after move')
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(OSError):updates.memory_update()
+        self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
+
+    def test_failure_before_anything_moved_leaves_the_runtime_untouched(self):
+        before = shared_memory.inspect_runtime()['digest']
+        real_rename = os.rename
+        def rename(source, target):
+            if Path(target).name == 'previous-runtime':raise OSError('synthetic no move')
+            return real_rename(source, target)
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(OSError) as caught:updates.memory_update()
+        self.assertIn('synthetic no move', str(caught.exception))
+        self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
 
     def test_foreign_path_extra_files_bad_origin_and_active_clients_never_invoke_npm(self):
         for change in ('origin', 'extra', 'active', 'foreign'):

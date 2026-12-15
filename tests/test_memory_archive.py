@@ -259,6 +259,27 @@ class MemoryArchiveTests(unittest.TestCase):
                 warnings.simplefilter('ignore');z.writestr(NAME,original[NAME])
         with self.assertRaises(memory_archive.ArchiveError):memory_archive.preview(self.archive,self.target,self.runtime)
 
+    def corrupt_deflate_stream(self):
+        with zipfile.ZipFile(self.archive,'w',zipfile.ZIP_DEFLATED) as z:
+            z.writestr('manifest.json',json.dumps({'format':memory_archive.FORMAT,'files':{}}))
+            z.writestr(NAME,b'synthetic memory data\n'*50)
+        raw=bytearray(self.archive.read_bytes())
+        start=raw.index(NAME.encode())+len(NAME)
+        for offset in range(start,start+6):raw[offset]^=0xFF
+        self.archive.write_bytes(bytes(raw))
+
+    def test_corrupt_deflate_stream_is_an_archive_error(self):
+        self.corrupt_deflate_stream()
+        with self.assertRaises(memory_archive.ArchiveError):
+            memory_archive.load(self.archive,self.runtime)
+
+    def test_unsupported_or_oversized_zip_features_are_archive_errors(self):
+        self.export()
+        for error in (NotImplementedError('compression'),zipfile.LargeZipFile('zip64')):
+            with self.subTest(error=type(error).__name__),patch.object(zipfile.ZipFile,'open',side_effect=error):
+                with self.assertRaises(memory_archive.ArchiveError):
+                    memory_archive.load(self.archive,self.runtime)
+
     def test_invalid_official_audit_or_source_change_does_not_replace_an_existing_backup(self):
         self.export();before=self.archive.read_bytes()
         with patch.object(memory_archive,'audit',side_effect=memory_archive.ArchiveError('invalid ECC memory')):

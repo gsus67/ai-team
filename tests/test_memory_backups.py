@@ -74,6 +74,59 @@ class MemoryBackupTests(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(foreign.exists() and new.exists())
 
+    def test_retention_survives_corrupt_zip_and_unremovable_copy(self):
+        import memory_archive
+        import zipfile
+        memory_backups.configure(self.config,str(self.destination),24,1,False)
+        target=self.config['backup']['targetId']
+        source=self.root/'vault';name='projects/'+'a'*64+'/project/notes/mem_test.md'
+        file=source/name;file.parent.mkdir(parents=True);file.write_bytes(b'synthetic memory')
+        stuck=self.destination/'ai-team-memory-20250101T000000Z-aaaaaaaaaaaa.zip'
+        old=self.destination/'ai-team-memory-20250102T000000Z-dddddddddddd.zip'
+        corrupt=self.destination/'ai-team-memory-20250103T000000Z-eeeeeeeeeeee.zip'
+        new=self.destination/'ai-team-memory-20250104T000000Z-cccccccccccc.zip'
+        with zipfile.ZipFile(corrupt,'w',zipfile.ZIP_DEFLATED) as z:
+            z.writestr('manifest.json','{}');z.writestr(name,b'synthetic memory data\n'*50)
+        raw=bytearray(corrupt.read_bytes());start=raw.index(name.encode())+len(name)
+        for offset in range(start,start+6):raw[offset]^=0xFF
+        corrupt.write_bytes(bytes(raw))
+        real_unlink=Path.unlink
+        def unlink(path,*args,**kwargs):
+            if path==stuck:raise PermissionError('synthetic')
+            return real_unlink(path,*args,**kwargs)
+        with patch.object(memory_archive,'audit',return_value={'memoryCount':1}):
+            for item in (stuck,old,new):
+                memory_archive.export(source,item,self.runtime,target_id=target)
+            with patch.object(Path,'unlink',unlink):
+                removed=memory_backups.prune(self.destination,self.runtime,target,1,new)
+        self.assertEqual(removed,1)
+        self.assertFalse(old.exists())
+        self.assertTrue(stuck.exists() and corrupt.exists() and new.exists())
+
+    def test_run_reports_unremovable_copies_in_retention_error_and_keeps_pruning(self):
+        import memory_archive
+        memory_backups.configure(self.config,str(self.destination),24,1,False)
+        target=self.config['backup']['targetId']
+        source=self.root/'vault';name='projects/'+'a'*64+'/project/notes/mem_test.md'
+        file=source/name;file.parent.mkdir(parents=True);file.write_bytes(b'synthetic memory')
+        stuck=self.destination/'ai-team-memory-20250101T000000Z-aaaaaaaaaaaa.zip'
+        old=self.destination/'ai-team-memory-20250102T000000Z-dddddddddddd.zip'
+        real_unlink=Path.unlink
+        def unlink(path,*args,**kwargs):
+            if path==stuck:raise PermissionError('synthetic stuck copy')
+            return real_unlink(path,*args,**kwargs)
+        with patch.object(memory_archive,'audit',return_value={'memoryCount':1}):
+            for item in (stuck,old):memory_archive.export(source,item,self.runtime,target_id=target)
+            real_export=memory_archive.export
+            with patch.object(memory_backups.memory_archive,'export',side_effect=lambda src,dest,rt,**kw:real_export(source,dest,rt,**kw)), \
+                 patch.object(Path,'unlink',unlink):
+                result=memory_backups.run(self.config,self.runtime)
+        self.assertEqual(result['removedBackups'],1)
+        self.assertFalse(old.exists());self.assertTrue(stuck.exists())
+        self.assertIn('warning',result)
+        self.assertIn('synthetic stuck copy',memory_backups.state()['retentionError'])
+        self.assertTrue(memory_backups.state()['lastSuccess'])
+
     def test_automatic_backups_can_be_disabled_while_the_destination_is_unavailable(self):
         memory_backups.configure(self.config,str(self.destination),24,7,True)
         (self.destination/memory_backups.MARKER).unlink();self.destination.rmdir()

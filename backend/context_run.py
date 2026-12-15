@@ -495,6 +495,8 @@ def main(argv=None):
         import harness
         if args.settings:
             config = json.loads(Path(args.settings).read_text())
+            if not isinstance(config, dict):
+                raise ValueError(tr('La configuración de --settings debe ser un objeto JSON.'))
         else:
             config = harness.load_config()
         os.chdir(Path(args.cwd).resolve(strict=True))
