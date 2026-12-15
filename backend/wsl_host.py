@@ -14,7 +14,7 @@ import shutil
 OSRELEASE = Path('/proc/sys/kernel/osrelease')
 SYSTEMD = Path('/run/systemd/system')
 WINDOWS_DRIVE = re.compile(r'^/mnt/[a-z](/|$)')
-LOCAL_URL = re.compile(r'^http://127\.0\.0\.1:[0-9]{1,5}/$')
+LOCAL_URL = re.compile(r'http://127\.0\.0\.1:[0-9]{1,5}/')
 
 
 def _is_wsl(environ, release):
@@ -42,7 +42,7 @@ def browser_tool(which=shutil.which, *, wsl=False):
 
 def browser_command(address, *, which=shutil.which, wsl=False):
     """Argv para abrir una dirección de loopback; en WSL usa el navegador de Windows. None si no hay opción."""
-    if not LOCAL_URL.match(address):
+    if not LOCAL_URL.fullmatch(address):
         return None
     name = browser_tool(which, wsl=wsl)
     path = which(name) if name else None
@@ -58,7 +58,7 @@ def detect(environ: Mapping[str, str] = os.environ, *, osrelease: Path = OSRELEA
             'keyring': False, 'browser': '', 'dataOnWindowsDrive': False, 'issues': [], 'detail': ''}
     if not info['wsl']:
         return info
-    info['version'] = '2' if 'wsl2' in release.lower() else '1' if 'microsoft' in release.lower() else ''
+    info['version'] = '2' if 'wsl2' in release.lower() or 'microsoft-standard' in release.lower() else '1' if 'microsoft' in release.lower() else ''
     runtime = environ.get('XDG_RUNTIME_DIR', '')
     info['systemd'] = Path(systemd).is_dir()
     info['dbus'] = bool(environ.get('DBUS_SESSION_BUS_ADDRESS')) or bool(runtime and (Path(runtime) / 'bus').exists())

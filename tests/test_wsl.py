@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
@@ -10,6 +11,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 import i18n
 import state_confinement
+import web_local
 import wsl_host
 
 
@@ -55,6 +57,9 @@ class WslDetection(unittest.TestCase):
         self.assertEqual(self.detect('4.4.0-19041-Microsoft')['version'], '1')
         self.assertEqual(self.detect('5.15.153.1-microsoft-standard-WSL2')['version'], '2')
 
+    def test_old_wsl2_kernel_without_the_wsl2_suffix_is_wsl2(self):
+        self.assertEqual(self.detect('4.19.128-microsoft-standard')['version'], '2')
+
     def test_systemd_dbus_keyring_and_browser_are_detected(self):
         bare = self.detect()
         self.assertEqual((bare['systemd'], bare['dbus'], bare['keyring'], bare['browser']), (False, False, False, ''))
@@ -93,6 +98,7 @@ class WslDetection(unittest.TestCase):
     def test_browser_command_refuses_foreign_addresses(self):
         self.assertIsNone(wsl_host.browser_command('http://evil.example/ & calc', which=lambda n: '/x/' + n, wsl=True))
         self.assertIsNone(wsl_host.browser_command('http://127.0.0.1:80/&calc', which=lambda n: '/x/' + n, wsl=True))
+        self.assertIsNone(wsl_host.browser_command('http://127.0.0.1:80/\n', which=lambda n: '/x/' + n, wsl=True))
 
     def test_messages_are_translated(self):
         self.osrelease.write_text('5.15-microsoft-standard-WSL2\n')
@@ -103,6 +109,33 @@ class WslDetection(unittest.TestCase):
         self.assertEqual(len(english['issues']), 5)
         for issue in english['issues']:
             self.assertNotRegex(issue, '[áéíóúñ]')
+
+
+class WebOpenBrowser(unittest.TestCase):
+    URL = 'http://127.0.0.1:5000/'
+
+    def open(self, command):
+        with patch.object(web_local.wsl_host, 'detect', return_value={'wsl': True}), \
+                patch.object(web_local.wsl_host, 'browser_command', return_value=command) as built, \
+                patch.object(web_local.subprocess, 'Popen') as popen:
+            result = web_local.open_browser(self.URL)
+        return result, built, popen
+
+    def test_launches_the_command_detached_without_a_shell(self):
+        result, built, popen = self.open(['/usr/bin/wslview', self.URL])
+        self.assertTrue(result)
+        built.assert_called_once_with(self.URL, wsl=True)
+        args, kwargs = popen.call_args
+        self.assertEqual(args, (['/usr/bin/wslview', self.URL],))
+        self.assertTrue(kwargs['start_new_session'])
+        self.assertNotIn('shell', kwargs)
+        for stream in ('stdin', 'stdout', 'stderr'):
+            self.assertIs(kwargs[stream], web_local.subprocess.DEVNULL)
+
+    def test_without_a_browser_nothing_is_started(self):
+        result, _, popen = self.open(None)
+        self.assertFalse(result)
+        popen.assert_not_called()
 
 
 if __name__ == '__main__':
