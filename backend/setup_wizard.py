@@ -276,7 +276,8 @@ def run_step(argv: list[str], runner=None) -> dict:
     ok = bool(payload.get('ok')) and result.returncode == 0
     text = str(payload.get('message') or '')
     err = str(payload.get('error') or '') or ('' if ok else str(tr('El subcomando terminó con salida {code}.', code=result.returncode)))
-    return {'argv': list(argv), 'ok': ok, 'message': text, 'error': err, 'data': payload.get('data')}
+    return {'argv': list(argv), 'ok': ok, 'message': text, 'error': err, 'data': payload.get('data'),
+            'operation': payload.get('operation')}
 
 
 def execute_steps(steps: list[list[str]], runner=None) -> list[dict]:
