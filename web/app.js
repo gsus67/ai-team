@@ -1,0 +1,199 @@
+'use strict';
+// Cliente de la interfaz web local. Solo textContent y creación de nodos, sin almacenamiento del navegador:
+// el token CSRF vive únicamente en memoria; la sesión va en una cookie HttpOnly.
+(() => {
+  const app = document.getElementById('app');
+  let csrf = null;
+  let table = {};
+  let state = null;
+  let backups = [];
+  let preview = null;
+  let selectedBackup = '';
+  let pending = false;
+  let notice = { text: '', error: false };
+
+  const tr = (source, values) => {
+    const text = Object.prototype.hasOwnProperty.call(table, source) ? table[source] : source;
+    return values ? text.replace(/\{(\w+)\}/g, (match, key) => (key in values ? String(values[key]) : match)) : text;
+  };
+
+  const el = (tag, props, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props || {})) {
+      if (key === 'text') node.textContent = value;
+      else if (key === 'on') for (const [name, handler] of Object.entries(value)) node.addEventListener(name, handler);
+      else if (value === true) node.setAttribute(key, '');
+      else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, String(value));
+    }
+    for (const child of children) if (child) node.append(child);
+    return node;
+  };
+
+  const api = async (path, body) => {
+    const options = { credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body !== undefined) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      if (csrf) options.headers['X-CSRF-Token'] = csrf;
+      options.body = JSON.stringify(body);
+    }
+    try {
+      const response = await fetch(path, options);
+      return { status: response.status, data: await response.json() };
+    } catch (error) {
+      return { status: 0, data: { ok: false, error: tr('No se pudo conectar con el servidor local.') } };
+    }
+  };
+
+  const say = (text, error) => {
+    notice = { text: text || '', error: Boolean(error) };
+    const node = document.getElementById('status');
+    if (node) {
+      node.textContent = notice.text;
+      node.className = notice.error ? 'error' : '';
+    }
+  };
+
+  const act = async (action, params, after) => {
+    if (pending) return;
+    pending = true;
+    say(tr('Aplicando…'));
+    render();
+    const { status, data } = await api('/api/action', { action, params: params || {} });
+    pending = false;
+    if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
+    if (data.state) state = data.state;
+    if (after && data.ok) after(data);
+    say(data.ok ? (data.message || tr('Hecho.')) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
+    render();
+  };
+
+  const toggle = (on, label, handler) => el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: pending, text: label, on: { click: handler } });
+
+  const section = (title, ...rows) => el('section', {}, el('h2', { text: title }), ...rows);
+  const row = (...cells) => el('div', { class: 'row' }, ...cells);
+  const grow = (title, detail) => el('div', { class: 'grow' }, el('div', { text: title }), detail ? el('div', { class: 'muted', text: detail }) : null);
+  const action = (label, name, params, extra) => el('button', { type: 'button', disabled: pending, text: label, on: { click: () => act(name, params, extra) } });
+
+  const segmented = (options, current, onPick) => el('span', { class: 'bar' },
+    ...options.map(([value, label]) => el('button', { type: 'button', disabled: pending, 'aria-pressed': value === current ? 'true' : 'false', text: label, on: { click: () => onPick(value) } })));
+
+  const agentsSection = () => section(tr('Agentes'),
+    ...state.agents.map((agent) => row(
+      grow(agent.name, agent.installation === 'installed' ? tr('Instalado') + (agent.version ? ' · ' + agent.version : '') : tr('No instalado')),
+      toggle(agent.enabled, agent.enabled ? tr('Seleccionado') : tr('No seleccionado'), () => act('set-agent', { agent: agent.id, enabled: !agent.enabled })))),
+    row(grow(tr('Predeterminado'), state.launcher.detail),
+      el('select', { 'aria-label': tr('Predeterminado'), disabled: pending, on: { change: (event) => act('set-default-agent', { agent: event.target.value }) } },
+        el('option', { value: 'none', text: tr('Ninguno'), selected: !state.launcher.defaultAgent }),
+        ...state.agents.filter((agent) => agent.enabled).map((agent) => el('option', { value: agent.id, text: agent.name, selected: agent.id === state.launcher.defaultAgent })))));
+
+  const componentsSection = () => section(tr('Funciones'),
+    ...state.components.map((component) => row(
+      grow(component.name, component.detail),
+      toggle(component.enabled, component.enabled ? tr('Activada') : tr('Desactivada'), () => act('component', { component: component.id, action: component.enabled ? 'disable' : 'enable' })),
+      action(tr('Comprobar'), 'component', { component: component.id, action: 'verify' }))));
+
+  const teamSection = () => {
+    const guard = state.team.usageGuard || { enabled: true, percent: 90 };
+    const percent = el('input', { type: 'number', min: 50, max: 99, value: guard.percent, 'aria-label': tr('Porcentaje'), disabled: pending });
+    const roles = Object.entries(state.team.roles || {});
+    return section(tr('Equipo'),
+      row(grow(tr('Flujo GitHub por tarea')), toggle(state.team.githubFlow, state.team.githubFlow ? tr('Activada') : tr('Desactivada'), () => act('team-github', { enabled: !state.team.githubFlow }))),
+      row(grow(tr('Programar 2')), toggle(state.team.secondCoder, state.team.secondCoder ? tr('Activada') : tr('Desactivada'), () => act('team-second-coder', { enabled: !state.team.secondCoder }))),
+      row(grow(tr('Límite de consumo')), toggle(guard.enabled, guard.enabled ? tr('Activada') : tr('Desactivada'), () => act('usage-guard', { enabled: !guard.enabled, percent: guard.percent })),
+        percent, el('button', { type: 'button', disabled: pending, text: tr('Guardar'), on: { click: () => act('usage-guard', { enabled: guard.enabled, percent: Number.parseInt(percent.value, 10) || guard.percent }) } })),
+      row(grow(tr('Ventana de medición')), segmented([[7, tr('7 días')], [30, tr('30 días')]], state.usageWindowDays, (days) => act('usage-window', { days }))),
+      ...roles.map(([name, role]) => row(grow(name, [role.agent, role.model, role.effort].filter(Boolean).join(' · ')))),
+      row(grow(tr('Papeles recomendados')), action(tr('Restablecer'), 'team-recommend')));
+  };
+
+  const usageSection = () => section(tr('Consumo'),
+    ...(state.usage.length ? state.usage.map((usage) => row(
+      grow(usage.name, usage.tier),
+      usage.five === null || usage.five === undefined ? null : el('span', {}, el('span', { class: 'muted', text: tr('5 h') + ' ' }), el('progress', { max: 100, value: usage.five, 'aria-label': tr('5 h') }), el('span', { text: ' ' + Math.round(usage.five) + ' %' })),
+      usage.weekly === null || usage.weekly === undefined ? null : el('span', {}, el('span', { class: 'muted', text: tr('Semanal') + ' ' }), el('progress', { max: 100, value: usage.weekly, 'aria-label': tr('Semanal') }), el('span', { text: ' ' + Math.round(usage.weekly) + ' %' }))))
+      : [row(grow(tr('Sin datos de consumo.')))]));
+
+  const memorySection = () => {
+    const settings = state.memory.backupSettings || {};
+    const names = backups.map((name) => el('option', { value: name, text: name, selected: name === selectedBackup }));
+    const chosen = selectedBackup || backups[0] || '';
+    const confirm = el('input', { type: 'checkbox', id: 'confirm-restore', disabled: pending || !preview });
+    return section(tr('Memoria'),
+      row(grow(tr('Respaldos automáticos'), state.memory.timer && state.memory.timer.detail), toggle(Boolean(settings.enabled), settings.enabled ? tr('Activada') : tr('Desactivada'), () => act('memory-schedule', { enabled: !settings.enabled }))),
+      row(grow(tr('Proyectos con memoria'), String(state.memory.projectCount)), action(tr('Crear respaldo ahora'), 'memory-backup'), action(tr('Comprobar memoria'), 'memory-doctor')),
+      row(grow(tr('Restaurar desde un respaldo'), backups.length ? tr('Solo se añaden memorias nuevas; nada se sobrescribe.') : tr('No hay respaldos en el destino configurado.')),
+        el('select', { 'aria-label': tr('Respaldo'), disabled: pending || !backups.length, on: { change: (event) => { selectedBackup = event.target.value; preview = null; render(); } } }, ...names),
+        el('button', { type: 'button', disabled: pending || !chosen, text: tr('Revisar'), on: { click: () => { selectedBackup = chosen; act('memory-preview', { name: chosen }, (data) => { preview = data.preview ? { ...data.preview, name: chosen } : null; }); } } })),
+      preview ? row(grow(tr('Vista previa: {nuevas} nuevas, {iguales} iguales, {conflictos} conflictos', { nuevas: preview.newCount, iguales: preview.identicalCount, conflictos: preview.conflictCount })),
+        el('label', {}, confirm, el('span', { text: ' ' + tr('Confirmo restaurar') })),
+        el('button', { type: 'button', disabled: pending || preview.conflictCount > 0, text: tr('Restaurar'), on: { click: () => {
+          if (!document.getElementById('confirm-restore').checked) return say(tr('Marca la confirmación para restaurar.'), true);
+          const request = preview;
+          act('memory-restore', { name: request.name, token: request.token, confirm: true }, () => { preview = null; });
+        } } })) : null);
+  };
+
+  const maintenanceSection = () => section(tr('Mantenimiento'),
+    row(grow(tr('Reparar conexiones de los perfiles marcados'), state.needsReconcile ? tr('Hay conexiones pendientes.') : ''), action(tr('Reparar'), 'reconcile-selected')),
+    row(grow(tr('Actualizar solo lo instalado')), action(tr('Núcleo'), 'runtime-update', { component: 'core' }), action(tr('Memoria'), 'runtime-update', { component: 'memory' })));
+
+  const languageSection = () => section(tr('Idioma'),
+    row(segmented([['system', tr('Sistema')], ['es', 'Español'], ['en', 'English']], state.languagePreference, (language) => act('set-language', { language }))));
+
+  const refresh = async () => {
+    const [stateReply, backupReply] = await Promise.all([api('/api/state'), api('/api/backups')]);
+    if (stateReply.status === 401) return showLogin();
+    if (stateReply.data.ok) state = stateReply.data.state;
+    backups = backupReply.data.ok ? backupReply.data.backups : [];
+    render();
+  };
+
+  const render = () => {
+    if (!state) return;
+    document.documentElement.lang = state.language;
+    const header = el('header', {}, el('h1', { text: 'AI Team' }),
+      el('span', { class: 'bar' },
+        el('span', { class: 'muted', text: state.pluginVersion }),
+        el('button', { type: 'button', disabled: pending, text: tr('Actualizar vista'), on: { click: () => refresh() } }),
+        el('button', { type: 'button', text: tr('Salir'), on: { click: async () => { await api('/api/logout', {}); csrf = null; showLogin(); } } })));
+    app.replaceChildren(header, el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }),
+      el('p', { class: 'muted', text: state.summary && state.summary.text }), agentsSection(), componentsSection(), teamSection(), usageSection(), memorySection(), maintenanceSection(), languageSection());
+  };
+
+  function showLogin(message) {
+    state = null;
+    const input = el('input', { id: 'code', type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 12, 'aria-label': tr('Código de acceso') });
+    const submit = async (event) => {
+      event.preventDefault();
+      const { data } = await api('/api/login', { code: input.value });
+      input.value = '';
+      if (data.ok) {
+        csrf = data.csrf;
+        say('');
+        return refresh();
+      }
+      showLogin(data.closed ? data.error : tr('Código incorrecto. Intentos restantes: {n}', { n: data.remaining === undefined ? 0 : data.remaining }));
+    };
+    app.replaceChildren(el('form', { class: 'login', on: { submit } },
+      el('h1', { text: 'AI Team' }),
+      el('p', { class: 'muted', text: tr('Escribe el código que mostró ai-team web start en la terminal.') }),
+      message ? el('p', { role: 'alert', text: message }) : null,
+      input, el('button', { type: 'submit', text: tr('Entrar') })));
+    input.focus();
+  }
+
+  const start = async () => {
+    const reply = await api('/api/i18n');
+    if (reply.data.ok) table = reply.data.table;
+    document.documentElement.lang = reply.data.language || 'es';
+    const session = await api('/api/session');
+    if (session.data.authenticated) {
+      csrf = session.data.csrf;
+      return refresh();
+    }
+    showLogin();
+  };
+
+  start();
+})();

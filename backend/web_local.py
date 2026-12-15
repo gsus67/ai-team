@@ -1,0 +1,821 @@
+#!/usr/bin/env python3
+"""Interfaz web local y segura: `ai-team web start|stop|status|open`.
+
+Cliente fino de harness.py: lee `panel_snapshot` y escribe solo mediante una tabla
+cerrada acción → argv. Solo 127.0.0.1, apagado por defecto, sin servicio residente:
+el proceso se cierra tras 30 min sin uso o al parar. Sin frameworks, CDN ni telemetría.
+"""
+
+import i18n
+from i18n import tr
+
+import argparse
+import hashlib
+import hmac
+import http.cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+import atomic_files
+import native_plugins
+from runtime_guard import BusyError, lease
+import setup_wizard
+
+HOST = '127.0.0.1'
+IDLE_SECONDS = 30 * 60
+CODE_TTL_SECONDS = 10 * 60
+MAX_ATTEMPTS = 5
+MAX_BODY = 16 * 1024
+SOCKET_TIMEOUT = 10
+MAX_CONNECTIONS = 16
+MAX_SESSIONS = 4
+SESSION_MAX_AGE = 8 * 3600
+SNAPSHOT_TTL = 2.0
+START_TIMEOUT = 8.0
+STOP_TIMEOUT = 5.0
+COOKIE = 'aiteam_session'
+CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+CODE_LENGTH = 8
+WEB_DIR = Path(__file__).resolve().parents[1] / 'web'
+BACKUP_NAME = re.compile(r'ai-team-memory-\d{8}T\d{6}Z-[a-f0-9]{12}\.zip')
+TOKEN_PATTERN = re.compile(r'[0-9a-f]{64}')
+SESSION_PATTERN = re.compile(r'[A-Za-z0-9_-]{20,80}')
+STATIC = {
+    '/': ('index.html', 'text/html; charset=utf-8'),
+    '/index.html': ('index.html', 'text/html; charset=utf-8'),
+    '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+    '/style.css': ('style.css', 'text/css; charset=utf-8'),
+}
+SECURITY_HEADERS = (
+    ('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"),
+    ('X-Content-Type-Options', 'nosniff'),
+    ('Cache-Control', 'no-store'),
+    ('Pragma', 'no-cache'),
+    ('Referrer-Policy', 'no-referrer'),
+    ('X-Frame-Options', 'DENY'),
+    ('Cross-Origin-Resource-Policy', 'same-origin'),
+    ('Cross-Origin-Opener-Policy', 'same-origin'),
+)
+
+
+class WebError(Exception):
+    def __init__(self, status, message):
+        super().__init__(str(message))
+        self.status = status
+        self.message = message
+
+
+# ── Acciones: tabla cerrada acción → argv ────────────────────────────────────
+
+def _visible_agents():
+    import harness
+    return tuple(agent for agent in harness.AGENTS if agent not in harness.HIDDEN_FROM_SELECTOR)
+
+
+def _enum(*values):
+    return lambda value: type(value) is str and value in values
+
+
+def _enum_of(provider):
+    return lambda value: type(value) is str and value in provider()
+
+
+def _boolean(value):
+    return type(value) is bool
+
+
+def _integer(low, high):
+    return lambda value: type(value) is int and low <= value <= high
+
+
+def _flag(value):
+    return 'true' if value else 'false'
+
+
+def _actions():
+    import usage_start
+    return {
+        'set-language': ({'language': _enum('system', 'es', 'en')}, lambda p: ['set-language', p['language']]),
+        'set-agent': ({'agent': _enum_of(_visible_agents), 'enabled': _boolean},
+                      lambda p: ['set-agent', p['agent'], _flag(p['enabled'])]),
+        'set-default-agent': ({'agent': lambda v: type(v) is str and (v == 'none' or v in _visible_agents())},
+                              lambda p: ['set-default-agent', p['agent']]),
+        'component': ({'component': _enum('superpowers', 'memory', 'local-tools', 'team'), 'action': _enum('enable', 'disable', 'verify')},
+                      lambda p: [p['component'] + '-all', p['action']]),
+        'usage-guard': ({'enabled': _boolean, 'percent': _integer(50, 99)},
+                        lambda p: ['usage-guard', _flag(p['enabled']), str(p['percent'])]),
+        'usage-window': ({'days': lambda v: type(v) is int and v in usage_start.WINDOW_DAYS},
+                         lambda p: ['usage-window', str(p['days'])]),
+        'team-github': ({'enabled': _boolean}, lambda p: ['team-github', _flag(p['enabled'])]),
+        'team-second-coder': ({'enabled': _boolean}, lambda p: ['team-second-coder', _flag(p['enabled'])]),
+        'team-recommend': ({}, lambda p: ['team-recommend']),
+        'reconcile-selected': ({}, lambda p: ['reconcile-selected']),
+        'runtime-update': ({'component': _enum('memory', 'core')}, lambda p: ['runtime-update', p['component']]),
+        'memory-backup': ({}, lambda p: ['memory-backup']),
+        'memory-schedule': ({'enabled': _boolean}, lambda p: ['memory-schedule', _flag(p['enabled'])]),
+        'memory-doctor': ({}, lambda p: ['memory-doctor']),
+    }
+
+
+# Restaurar no usa rutas libres: el archivo se elige por nombre entre los respaldos del destino ya configurado.
+RESTORE_ACTIONS = ('memory-preview', 'memory-restore')
+
+
+def action_argv(name, params):
+    """argv exacto de una acción o WebError 400; nunca construye argv desde texto libre."""
+    table = _actions()
+    if name not in table:
+        raise WebError(400, tr('Acción no admitida.'))
+    schema, build = table[name]
+    if not isinstance(params, dict) or set(params) != set(schema) or not all(schema[key](params[key]) for key in schema):
+        raise WebError(400, tr('Parámetros no válidos.'))
+    return build(params)
+
+
+# ── Datos que se envían al navegador ─────────────────────────────────────────
+
+SECRET_KEY = re.compile(r'(token|secret|passw|credential|api[_-]?key|authorization|cookie|bearer|private[_-]?key)', re.I)
+SECRET_VALUE = re.compile(
+    r'(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xai-[A-Za-z0-9]{16,}'
+    r'|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}|Bearer\s+[A-Za-z0-9._~+/=-]{12,}'
+    r'|(?i:(?:api[_-]?key|token|secret|password)\s*[=:]\s*)\S{6,})')
+REDACTED = '[…]'
+
+
+def sanitize(value, home=None):
+    """Quita valores con aspecto de secreto y acorta la carpeta personal; recursivo."""
+    home = str(Path.home()) if home is None else home
+    if isinstance(value, dict):
+        return {key: sanitize(item, home) for key, item in value.items()
+                if not (isinstance(key, str) and SECRET_KEY.search(key) and isinstance(item, (str, list, dict)))}
+    if isinstance(value, (list, tuple)):
+        return [sanitize(item, home) for item in value]
+    if isinstance(value, str):
+        text = SECRET_VALUE.sub(REDACTED, value)
+        return '~' + text[len(home):] if home and home != '/' and (text == home or text.startswith(home + '/')) else text
+    return value
+
+
+def _pick(row, keys):
+    return {key: row[key] for key in keys if key in row}
+
+
+def project(snapshot):
+    """Lista blanca del panel_snapshot: solo lo que la web muestra o necesita para actuar."""
+    team = snapshot.get('team', {}) if isinstance(snapshot.get('team'), dict) else {}
+    memory = snapshot.get('memory', {}) if isinstance(snapshot.get('memory'), dict) else {}
+    view = {
+        'language': snapshot.get('language', 'es'), 'languagePreference': snapshot.get('languagePreference', 'system'),
+        'pluginVersion': snapshot.get('pluginVersion', ''), 'needsReconnect': bool(snapshot.get('needsReconnect')),
+        'needsReconcile': bool(snapshot.get('needsReconcile')), 'warning': snapshot.get('warning', ''),
+        'host': _pick(snapshot.get('host', {}), ('name', 'available', 'detail')),
+        'summary': snapshot.get('summary', {}),
+        'agents': [{**_pick(row, ('id', 'name', 'installation', 'version', 'enabled', 'setupState', 'missingComponents', 'setupIssues'))}
+                   for row in snapshot.get('agents', [])],
+        'components': [{**_pick(row, ('id', 'name', 'enabled', 'selectedCount', 'connectedCount', 'activeCount', 'detail')),
+                        'targets': [_pick(t, ('agent', 'name', 'installed', 'enabled', 'verified', 'available', 'detail'))
+                                    for t in row.get('targets', [])]}
+                       for row in snapshot.get('components', [])],
+        'goals': [_pick(row, ('id', 'name', 'enabled', 'state', 'line')) for row in snapshot.get('goals', [])],
+        'launcher': _pick(snapshot.get('launcher', {}), ('defaultAgent', 'defaultAgentName', 'canLaunch', 'detail')),
+        'team': {**_pick(team, ('enabled', 'githubFlow', 'secondCoder', 'warnings', 'usageGuard')),
+                 'roles': {name: _pick(role, ('agent', 'model', 'effort')) for name, role in team.get('roles', {}).items()
+                           if isinstance(role, dict)}},
+        'memory': {**_pick(memory, ('integration', 'engine', 'backupSettings', 'backupState', 'timer')),
+                   'projectCount': len(memory.get('projects', []))},
+        'usage': [_pick(row, ('id', 'name', 'tier', 'five', 'weekly', 'detail')) for row in snapshot.get('usage', [])],
+        'usageWindowDays': snapshot.get('roleUsage', {}).get('windowDays') if isinstance(snapshot.get('roleUsage'), dict) else None,
+    }
+    return sanitize(view)
+
+
+def list_backups():
+    """Nombres de respaldos del destino configurado; nunca rutas."""
+    import harness
+    import memory_backups
+    try:
+        folder = memory_backups._destination(memory_backups.settings(harness.load_config()))
+    except (OSError, ValueError, KeyError, TypeError, harness.HarnessError, memory_backups.BackupError):
+        return []
+    names = [path.name for path in folder.iterdir() if BACKUP_NAME.fullmatch(path.name) and path.is_file() and not path.is_symlink()]
+    return sorted(names, reverse=True)[:30]
+
+
+def backup_path(name):
+    if type(name) is not str or not BACKUP_NAME.fullmatch(name) or name not in list_backups():
+        raise WebError(400, tr('Elige un respaldo de la lista.'))
+    import harness
+    import memory_backups
+    return str(memory_backups._destination(memory_backups.settings(harness.load_config())) / name)
+
+
+# ── Estado de seguridad (sin HTTP) ───────────────────────────────────────────
+
+class WebState:
+    """Código de un solo uso, sesiones en memoria y caducidad; todo con reloj inyectable."""
+
+    def __init__(self, code, *, clock=time.monotonic, idle=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS,
+                 max_attempts=MAX_ATTEMPTS, max_sessions=MAX_SESSIONS, session_max_age=SESSION_MAX_AGE):
+        self._clock, self.idle, self.max_attempts = clock, idle, max_attempts
+        self._code_hash = hashlib.sha256(self.normalize(code).encode()).digest()
+        self._code_expires = clock() + code_ttl
+        self._failures = 0
+        self._sessions = {}
+        self._max_sessions, self._max_age = max_sessions, session_max_age
+        self._last_use = clock()
+        self._busy = 0
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def normalize(code):
+        return re.sub(r'[\s-]', '', code).upper()
+
+    def _code_usable(self):
+        return self._code_hash is not None and self._failures < self.max_attempts and self._clock() < self._code_expires
+
+    def login(self, candidate):
+        """('ok', sid, csrf) | ('bad', remaining) | ('closed',): el código se gasta al acertar o tras demasiados fallos."""
+        with self._lock:
+            if not self._code_usable():
+                return ('closed',)
+            guess = hashlib.sha256(self.normalize(candidate)[:64].encode()).digest()
+            if not hmac.compare_digest(guess, self._code_hash):
+                self._failures += 1
+                if self._failures >= self.max_attempts:
+                    self._code_hash = None
+                    return ('closed',)
+                return ('bad', self.max_attempts - self._failures)
+            self._code_hash = None  # un solo uso
+            self._purge()
+            while len(self._sessions) >= self._max_sessions:
+                self._sessions.pop(next(iter(self._sessions)))
+            sid, csrf, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), self._clock()
+            self._sessions[sid] = {'csrf': csrf, 'created': now, 'last': now}
+            self._last_use = now
+            return ('ok', sid, csrf)
+
+    def _purge(self):
+        now = self._clock()
+        for sid, session in list(self._sessions.items()):
+            if now - session['last'] > self.idle or now - session['created'] > self._max_age:
+                del self._sessions[sid]
+
+    def session(self, sid):
+        with self._lock:
+            self._purge()
+            session = self._sessions.get(sid) if isinstance(sid, str) else None
+            if session is None:
+                return None
+            session['last'] = self._last_use = self._clock()
+            return dict(session)
+
+    def logout(self, sid):
+        with self._lock:
+            self._sessions.pop(sid, None)
+
+    def revoke_all(self):
+        with self._lock:
+            self._sessions.clear()
+            self._code_hash = None
+
+    def touch(self):
+        with self._lock:
+            self._last_use = self._clock()
+
+    def working(self, delta):
+        with self._lock:
+            self._busy += delta
+            self._last_use = self._clock()
+
+    def should_close(self):
+        """Sin uso durante el tiempo máximo, o inútil: sin código válido y sin sesiones."""
+        with self._lock:
+            if self._busy:
+                return False
+            self._purge()
+            return (self._clock() - self._last_use > self.idle
+                    or (not self._sessions and not self._code_usable()))
+
+
+# ── Servidor HTTP ────────────────────────────────────────────────────────────
+
+def make_listener(port=0, host=HOST):
+    if host != HOST:
+        raise ValueError(tr('Solo se permite 127.0.0.1.'))
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind((host, port))
+        sock.listen(MAX_CONNECTIONS)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+class Snapshots:
+    """panel_snapshot compartido entre hilos, con una caída breve para no repetir consultas."""
+
+    def __init__(self, source=None, ttl=SNAPSHOT_TTL):
+        self._source, self._ttl, self._lock, self._value, self._at = source, ttl, threading.Lock(), None, 0.0
+
+    def get(self):
+        with self._lock:
+            if self._value is None or time.monotonic() - self._at > self._ttl:
+                source = self._source
+                if source is None:
+                    import harness
+                    source = harness.panel_snapshot
+                self._value, self._at = project(source()), time.monotonic()
+            return self._value
+
+    def invalidate(self):
+        with self._lock:
+            self._value = None
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+    allow_reuse_address = False
+
+    def __init__(self, sock, state, *, runner=None, snapshots=None, lock_path=None):
+        host, port = sock.getsockname()[:2]
+        if host != HOST:
+            raise ValueError(tr('Solo se permite 127.0.0.1.'))
+        super().__init__((host, port), Handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket, self.server_address = sock, (host, port)
+        self.state = state
+        self.runner = runner or setup_wizard.run_step
+        self.snapshots = snapshots or Snapshots()
+        self.lock_path = lock_path
+        self.previews = {}
+        self.allowed_hosts = frozenset({f'127.0.0.1:{port}', f'localhost:{port}'})
+        self.allowed_origins = frozenset(f'http://{name}' for name in self.allowed_hosts)
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if client_address[0] != HOST or not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+    def handle_error(self, request, client_address):
+        pass  # sin trazas ni registros
+
+    def close_all(self):
+        self.state.revoke_all()
+        self.shutdown_and_close()
+
+    def shutdown_and_close(self):
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.0'
+    timeout = SOCKET_TIMEOUT
+    server_version = 'ai-team'
+    sys_version = ''
+
+    def log_message(self, *args):
+        pass
+
+    def log_request(self, *args):
+        pass
+
+    # Respuestas
+    def _send(self, status, body, content_type, extra=()):
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        for name, value in (*SECURITY_HEADERS, *extra):
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def _json(self, status, payload, extra=()):
+        language = getattr(self, 'language', 'es')
+        body = json.dumps(i18n.localize(payload, language), ensure_ascii=False).encode()
+        self._send(status, body, 'application/json; charset=utf-8', extra)
+
+    def _fail(self, status, message, **extra):
+        self._json(status, {'ok': False, 'error': message, **extra})
+
+    # Comprobaciones previas: Host y Origin por lista exacta; sin CORS
+    def _checked(self):
+        server = self.server
+        if self.client_address[0] != HOST or self.headers.get('Host') not in server.allowed_hosts:
+            self._fail(403, tr('Host no permitido.'))
+            return False
+        origin = self.headers.get('Origin')
+        if (origin is not None and origin not in server.allowed_origins) or (origin is None and self.command == 'POST'):
+            self._fail(403, tr('Origen no permitido.'))
+            return False
+        if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
+            self._fail(403, tr('Origen no permitido.'))
+            return False
+        return True
+
+    def _session(self):
+        header = self.headers.get('Cookie', '')
+        if len(header) > 1024:
+            return None, None
+        try:
+            jar = http.cookies.SimpleCookie(header)
+        except http.cookies.CookieError:
+            return None, None
+        morsel = jar.get(COOKIE)
+        sid = morsel.value if morsel else None
+        if sid is None or not SESSION_PATTERN.fullmatch(sid):
+            return None, None
+        return sid, self.server.state.session(sid)
+
+    def _body(self):
+        if 'Transfer-Encoding' in self.headers:
+            raise WebError(400, tr('Solicitud no válida.'))
+        length = self.headers.get('Content-Length', '')
+        if not length.isdecimal() or len(length) > 9:
+            raise WebError(411, tr('Falta la longitud del cuerpo.'))
+        if int(length) > MAX_BODY:
+            raise WebError(413, tr('Cuerpo demasiado grande.'))
+        media = self.headers.get('Content-Type', '').split(';')[0].strip().lower()
+        if media != 'application/json':
+            raise WebError(415, tr('Se esperaba JSON.'))
+        raw = self.rfile.read(int(length))
+        if len(raw) != int(length):
+            raise WebError(400, tr('Solicitud no válida.'))
+        try:
+            value = json.loads(raw.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise WebError(400, tr('JSON no válido.')) from None
+        if not isinstance(value, dict):
+            raise WebError(400, tr('JSON no válido.'))
+        return value
+
+    def _language(self):
+        self.language = configured_language()
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (TimeoutError, ConnectionError, BrokenPipeError):
+            self.close_connection = True
+
+    def _dispatch(self):
+        self._language()
+        if not self._checked():
+            return
+        path = self.path.split('?', 1)[0]
+        try:
+            if self.command in ('GET', 'HEAD') and path in STATIC:
+                name, content_type = STATIC[path]
+                return self._send(200, (WEB_DIR / name).read_bytes(), content_type)
+            if self.command == 'GET':
+                return self._get(path)
+            if self.command == 'POST':
+                return self._post(path)
+            self._send(405, b'', 'text/plain; charset=utf-8', (('Allow', 'GET, HEAD, POST'),))
+        except WebError as error:
+            self._fail(error.status, error.message)
+        except TimeoutError:
+            raise
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError):
+            self._fail(500, tr('No se pudo completar la operación.'))
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _dispatch
+
+    def _get(self, path):
+        server = self.server
+        if path == '/api/health':
+            return self._json(200, {'ok': True})
+        if path == '/api/i18n':
+            return self._json(200, {'ok': True, 'language': self.language, 'table': i18n.table(self.language)})
+        sid, session = self._session()
+        if path == '/api/session':
+            return self._json(200, {'ok': True, 'authenticated': bool(session), **({'csrf': session['csrf']} if session else {})})
+        if session is None:
+            raise WebError(401, tr('Inicia sesión con el código.'))
+        if path == '/api/state':
+            return self._json(200, {'ok': True, 'state': server.snapshots.get()})
+        if path == '/api/backups':
+            return self._json(200, {'ok': True, 'backups': list_backups()})
+        raise WebError(404, tr('No encontrado.'))
+
+    def _post(self, path):
+        server = self.server
+        body = self._body()
+        if path == '/api/login':
+            if set(body) != {'code'} or type(body['code']) is not str or len(body['code']) > 64:
+                raise WebError(400, tr('Parámetros no válidos.'))
+            outcome = server.state.login(body['code'])
+            if outcome[0] == 'ok':
+                cookie = f'{COOKIE}={outcome[1]}; HttpOnly; SameSite=Strict; Path=/'
+                return self._json(200, {'ok': True, 'csrf': outcome[2]}, (('Set-Cookie', cookie),))
+            if outcome[0] == 'bad':
+                return self._fail(403, tr('Código incorrecto.'), remaining=outcome[1])
+            return self._fail(403, tr('El código ya no es válido. Para uno nuevo ejecuta ai-team web stop y ai-team web start.'), closed=True)
+        sid, session = self._session()
+        if session is None:
+            raise WebError(401, tr('Inicia sesión con el código.'))
+        if not hmac.compare_digest(self.headers.get('X-CSRF-Token', '').encode(), session['csrf'].encode()):
+            raise WebError(403, tr('Falta el token CSRF.'))
+        if path == '/api/logout':
+            server.state.logout(sid)
+            return self._json(200, {'ok': True}, (('Set-Cookie', f'{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'),))
+        if path == '/api/action':
+            if set(body) != {'action', 'params'} or type(body['action']) is not str or not isinstance(body['params'], dict):
+                raise WebError(400, tr('Parámetros no válidos.'))
+            return self._json(200, self._act(body['action'], body['params']))
+        raise WebError(404, tr('No encontrado.'))
+
+    def _act(self, name, params):
+        server = self.server
+        if name in RESTORE_ACTIONS:
+            argv = self._restore_argv(name, params)
+        else:
+            argv = action_argv(name, params)
+        lock = server.lock_path or (runtime_dir() / 'action.lock')
+        server.state.working(1)
+        try:
+            with lease(lock, exclusive=True):
+                outcome = server.runner(argv)
+        except BusyError as error:
+            raise WebError(409, error.args[0] if error.args else tr('Hay una operación en curso.')) from None
+        finally:
+            server.state.working(-1)
+            server.snapshots.invalidate()
+        result = {'ok': bool(outcome.get('ok')), 'message': outcome.get('message', ''), 'error': outcome.get('error', '')}
+        operation = outcome.get('operation') if isinstance(outcome.get('operation'), dict) else {}
+        result['state'] = server.snapshots.get() if result['ok'] or outcome.get('data') else None
+        result = sanitize(result)
+        if name == 'memory-preview' and result['ok'] and isinstance(operation.get('restorePreview'), dict):
+            # El token de vista previa no es una credencial: la UI lo devuelve para confirmar esa misma restauración.
+            preview = operation['restorePreview']
+            server.previews = {'name': params['name'], 'token': preview.get('token')}
+            result['preview'] = _pick(preview, ('token', 'newCount', 'identicalCount', 'conflictCount', 'projectCount'))
+        if name == 'memory-restore' and result['ok']:
+            server.previews = {}
+        return result
+
+    def _restore_argv(self, name, params):
+        previews = self.server.previews
+        if name == 'memory-preview':
+            if set(params) != {'name'}:
+                raise WebError(400, tr('Parámetros no válidos.'))
+            return ['memory-preview', backup_path(params['name'])]
+        if (set(params) != {'name', 'token', 'confirm'} or params['confirm'] is not True
+                or type(params['token']) is not str or not TOKEN_PATTERN.fullmatch(params['token'])):
+            raise WebError(400, tr('Parámetros no válidos.'))
+        if not previews or previews.get('name') != params['name'] or not hmac.compare_digest(
+                str(previews.get('token')).encode(), params['token'].encode()):
+            raise WebError(409, tr('Primero revisa la vista previa de ese respaldo.'))
+        return ['memory-restore', backup_path(params['name']), params['token']]
+
+
+# ── Proceso: start / stop / status / open ───────────────────────────────────
+
+def runtime_dir():
+    base = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+    if not base.is_absolute():
+        raise native_plugins.PluginError(tr('XDG_STATE_HOME debe ser una ruta absoluta.'))
+    return base / 'omarchy-ai-team' / 'web'
+
+
+def configured_language():
+    """Idioma elegido en settings.json, leído sin validar todo lo demás."""
+    base = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    try:
+        with open(base / 'omarchy-ai-team' / 'settings.json', 'rb') as handle:
+            preference = json.loads(handle.read(1024 * 1024)).get('language', 'system')
+    except (OSError, ValueError, AttributeError):
+        preference = 'system'
+    return i18n.resolve(preference if preference in ('system', 'es', 'en') else 'system')
+
+
+def _info_path():
+    return runtime_dir() / 'server.json'
+
+
+def new_code():
+    return ''.join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+
+
+def display_code(code):
+    return code[:4] + '-' + code[4:]
+
+
+def _is_ours(pid):
+    """El pid sigue vivo y es nuestro servidor (nunca se envían señales a un proceso ajeno)."""
+    try:
+        if Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+            return False
+        if Path(f'/proc/{pid}').stat().st_uid != os.getuid():
+            return False
+        arguments = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
+    except (OSError, IndexError):
+        return False
+    return any(Path(os.fsdecode(a)).name == 'web_local.py' for a in arguments) and b'serve' in arguments
+
+
+def read_info():
+    try:
+        value = json.loads(_info_path().read_text())
+        pid, port = value['pid'], value['port']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if type(pid) is not int or type(port) is not int or not _is_ours(pid):
+        _info_path().unlink(missing_ok=True)
+        return None
+    return {'pid': pid, 'port': port, 'startedAt': value.get('startedAt', 0)}
+
+
+def _healthy(port):
+    try:
+        with socket.create_connection((HOST, port), timeout=1) as connection:
+            connection.sendall(f'GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n\r\n'.encode())
+            return b' 200 ' in connection.recv(64)
+    except OSError:
+        return False
+
+
+def start(*, idle_seconds=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS):
+    """Arranca el servidor; devuelve (info, código | None). No hay código si ya estaba en marcha."""
+    directory = runtime_dir()
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with lease(directory / 'control.lock', exclusive=True):
+        current = read_info()
+        if current:
+            return current, None
+        listener = make_listener()
+        try:
+            code = new_code()
+            child = subprocess.Popen(  # noqa: S603 -- ejecutable y argumentos fijos; el código viaja por stdin, no por argv ni entorno
+                [sys.executable, str(Path(__file__).resolve()), 'serve', '--fd', str(listener.fileno()),
+                 '--idle-seconds', str(idle_seconds), '--code-ttl', str(code_ttl)],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                pass_fds=(listener.fileno(),), start_new_session=True, close_fds=True)
+            try:
+                child.stdin.write((code + '\n').encode())
+                child.stdin.close()
+            except OSError:
+                child.kill()
+                raise
+            port = listener.getsockname()[1]
+            atomic_files.atomic_write(_info_path(), json.dumps({'pid': child.pid, 'port': port, 'startedAt': int(time.time())}))
+        finally:
+            listener.close()
+        deadline = time.monotonic() + START_TIMEOUT
+        while time.monotonic() < deadline:
+            if child.poll() is not None:
+                _info_path().unlink(missing_ok=True)
+                raise native_plugins.PluginError(tr('El servidor web no pudo arrancar.'))
+            if _healthy(port):
+                threading.Thread(target=child.wait, daemon=True).start()  # recoge al hijo si seguimos vivos (pruebas)
+                return {'pid': child.pid, 'port': port, 'startedAt': int(time.time())}, code
+            time.sleep(0.05)
+        child.kill()
+        _info_path().unlink(missing_ok=True)
+        raise native_plugins.PluginError(tr('El servidor web no respondió a tiempo.'))
+
+
+def stop():
+    """Para el servidor si es nuestro; devuelve True si había uno. Sin proceso restante al volver."""
+    directory = runtime_dir()
+    if not directory.is_dir():
+        return False
+    with lease(directory / 'control.lock', exclusive=True):
+        info = read_info()
+        if not info:
+            return False
+        pid = info['pid']
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + STOP_TIMEOUT
+        while time.monotonic() < deadline and _reap_alive(pid):
+            time.sleep(0.05)
+        if _reap_alive(pid):
+            os.kill(pid, signal.SIGKILL)
+            while _reap_alive(pid) and time.monotonic() < deadline + STOP_TIMEOUT:
+                time.sleep(0.05)
+        _info_path().unlink(missing_ok=True)
+        return True
+
+
+def _reap_alive(pid):
+    try:
+        os.waitpid(pid, os.WNOHANG)  # solo existe si somos su padre (pruebas en proceso)
+    except ChildProcessError:
+        pass
+    return _is_ours(pid)
+
+
+def url(port):
+    return f'http://{HOST}:{port}/'
+
+
+def open_browser(address):
+    opener = shutil.which('xdg-open')
+    if not opener:
+        return False
+    subprocess.Popen([opener, address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
+
+
+def _announce(info, code, out):
+    print(tr('Servidor web local: {url}', url=url(info['port'])), file=out)
+    if code:
+        print(tr('Código de acceso (un solo uso, válido {minutos} min): {code}', minutos=CODE_TTL_SECONDS // 60, code=display_code(code)), file=out)
+    else:
+        print(tr('Ya estaba en marcha. Si el código ya se usó, ejecuta ai-team web stop y ai-team web start.'), file=out)
+    print(tr('Se cierra tras {minutos} min sin uso. Parar: ai-team web stop', minutos=IDLE_SECONDS // 60), file=out)
+
+
+def main(argv=None, *, out=None):
+    out = sys.stdout if out is None else out
+    parser = argparse.ArgumentParser(prog='ai-team web', description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for name in ('start', 'stop', 'status', 'open'):
+        commands.add_parser(name)
+    serve_parser = commands.add_parser('serve', help=argparse.SUPPRESS)
+    serve_parser.add_argument('--fd', type=int, required=True)
+    serve_parser.add_argument('--idle-seconds', type=float, default=IDLE_SECONDS)
+    serve_parser.add_argument('--code-ttl', type=float, default=CODE_TTL_SECONDS)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'serve':
+            return serve(args.fd, args.idle_seconds, args.code_ttl)
+        if args.command in ('start', 'open'):
+            info, code = start()
+            _announce(info, code, out)
+            if args.command == 'open' and not open_browser(url(info['port'])):
+                print(tr('No hay xdg-open: abre la dirección en tu navegador.'), file=out)
+            return 0
+        if args.command == 'stop':
+            print(tr('Servidor web parado; las sesiones quedaron revocadas.') if stop() else tr('El servidor web no estaba en marcha.'), file=out)
+            return 0
+        info = read_info()
+        if info:
+            print(tr('En marcha: {url}', url=url(info['port'])), file=out)
+            return 0
+        print(tr('Parado.'), file=out)
+        return 3
+    except (BusyError, OSError, ValueError) as error:
+        message = str(error) if isinstance(error, (BusyError, native_plugins.PluginError)) else tr('No se pudo completar la operación.')
+        print(message, file=sys.stderr)
+        return 1
+
+
+def serve(fd, idle_seconds, code_ttl):
+    """Proceso del servidor: el código llega por stdin y vive solo en memoria."""
+    os.umask(0o077)
+    code = sys.stdin.readline(64).strip()
+    if not code:
+        return 1
+    listener = socket.socket(fileno=fd)
+    state = WebState(code, idle=idle_seconds, code_ttl=code_ttl)
+    server = Server(listener, state)
+    stop_event = threading.Event()
+
+    def watchdog():
+        while not stop_event.wait(1.0):
+            if state.should_close():
+                server.shutdown_and_close()
+                return
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, lambda *_: server.shutdown_and_close())
+    threading.Thread(target=watchdog, daemon=True).start()
+    try:
+        server.serve_forever(poll_interval=0.25)
+    finally:
+        stop_event.set()
+        state.revoke_all()
+        server.server_close()
+        try:
+            if json.loads(_info_path().read_text()).get('pid') == os.getpid():
+                _info_path().unlink(missing_ok=True)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
