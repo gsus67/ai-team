@@ -31,6 +31,8 @@ import atomic_files
 import native_plugins
 from runtime_guard import BusyError, lease
 import setup_wizard
+import team
+import usage_start
 
 HOST = '127.0.0.1'
 IDLE_SECONDS = 30 * 60
@@ -67,6 +69,24 @@ SECURITY_HEADERS = (
     ('Cross-Origin-Resource-Policy', 'same-origin'),
     ('Cross-Origin-Opener-Policy', 'same-origin'),
 )
+
+
+def now():
+    """Reloj para plazos: CLOCK_BOOTTIME sigue contando mientras el equipo está suspendido."""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
+        return time.monotonic()
+
+
+def domain_errors():
+    """Errores propios de los módulos del plugin (no heredan de OSError ni ValueError)."""
+    found = [native_plugins.PluginError, team.TeamError, usage_start.UsageStartError]
+    for name in ('harness', '__main__'):  # harness.py corre como __main__ cuando llega por la CLI
+        error = getattr(sys.modules.get(name), 'HarnessError', None)
+        if isinstance(error, type) and error not in found:
+            found.append(error)
+    return tuple(found)
 
 
 class WebError(Exception):
@@ -163,7 +183,9 @@ def sanitize(value, home=None):
         return [sanitize(item, home) for item in value]
     if isinstance(value, str):
         text = SECRET_VALUE.sub(REDACTED, value)
-        return '~' + text[len(home):] if home and home != '/' and (text == home or text.startswith(home + '/')) else text
+        if home and home != '/':  # en cualquier posición, pero no dentro de otra ruta (/home/ana2, /otra/home/ana)
+            text = re.sub(r'(?<![\w.~-])' + re.escape(home.rstrip('/')) + r'(?![\w-])', '~', text)
+        return text
     return value
 
 
@@ -225,7 +247,7 @@ def backup_path(name):
 class WebState:
     """Código de un solo uso, sesiones en memoria y caducidad; todo con reloj inyectable."""
 
-    def __init__(self, code, *, clock=time.monotonic, idle=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS,
+    def __init__(self, code, *, clock=now, idle=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS,
                  max_attempts=MAX_ATTEMPTS, max_sessions=MAX_SESSIONS, session_max_age=SESSION_MAX_AGE):
         self._clock, self.idle, self.max_attempts = clock, idle, max_attempts
         self._code_hash = hashlib.sha256(self.normalize(code).encode()).digest()
@@ -331,12 +353,12 @@ class Snapshots:
 
     def get(self):
         with self._lock:
-            if self._value is None or time.monotonic() - self._at > self._ttl:
+            if self._value is None or now() - self._at > self._ttl:
                 source = self._source
                 if source is None:
                     import harness
                     source = harness.panel_snapshot
-                self._value, self._at = project(source()), time.monotonic()
+                self._value, self._at = project(source()), now()
             return self._value
 
     def invalidate(self):
@@ -497,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
             self._fail(error.status, error.message)
         except TimeoutError:
             raise
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError, *domain_errors()):
             self._fail(500, tr('No se pudo completar la operación.'))
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _dispatch
@@ -564,7 +586,10 @@ class Handler(BaseHTTPRequestHandler):
             server.snapshots.invalidate()
         result = {'ok': bool(outcome.get('ok')), 'message': outcome.get('message', ''), 'error': outcome.get('error', '')}
         operation = outcome.get('operation') if isinstance(outcome.get('operation'), dict) else {}
-        result['state'] = server.snapshots.get() if result['ok'] or outcome.get('data') else None
+        try:
+            result['state'] = server.snapshots.get() if result['ok'] or outcome.get('data') else None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, *domain_errors()):
+            result['state'] = None  # la acción ya se hizo: no se convierte en error por no poder releer el estado
         result = sanitize(result)
         if name == 'memory-preview' and result['ok'] and isinstance(operation.get('restorePreview'), dict):
             # El token de vista previa no es una credencial: la UI lo devuelve para confirmar esa misma restauración.
@@ -682,8 +707,8 @@ def start(*, idle_seconds=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS):
             atomic_files.atomic_write(_info_path(), json.dumps({'pid': child.pid, 'port': port, 'startedAt': int(time.time())}))
         finally:
             listener.close()
-        deadline = time.monotonic() + START_TIMEOUT
-        while time.monotonic() < deadline:
+        deadline = now() + START_TIMEOUT
+        while now() < deadline:
             if child.poll() is not None:
                 _info_path().unlink(missing_ok=True)
                 raise native_plugins.PluginError(tr('El servidor web no pudo arrancar.'))
@@ -707,12 +732,12 @@ def stop():
             return False
         pid = info['pid']
         os.kill(pid, signal.SIGTERM)
-        deadline = time.monotonic() + STOP_TIMEOUT
-        while time.monotonic() < deadline and _reap_alive(pid):
+        deadline = now() + STOP_TIMEOUT
+        while now() < deadline and _reap_alive(pid):
             time.sleep(0.05)
         if _reap_alive(pid):
             os.kill(pid, signal.SIGKILL)
-            while _reap_alive(pid) and time.monotonic() < deadline + STOP_TIMEOUT:
+            while _reap_alive(pid) and now() < deadline + STOP_TIMEOUT:
                 time.sleep(0.05)
         _info_path().unlink(missing_ok=True)
         return True
@@ -777,7 +802,7 @@ def main(argv=None, *, out=None):
             return 0
         print(tr('Parado.'), file=out)
         return 3
-    except (BusyError, OSError, ValueError) as error:
+    except (OSError, ValueError, *domain_errors()) as error:
         message = str(error) if isinstance(error, (BusyError, native_plugins.PluginError)) else tr('No se pudo completar la operación.')
         print(message, file=sys.stderr)
         return 1

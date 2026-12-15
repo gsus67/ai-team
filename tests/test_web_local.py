@@ -1,5 +1,6 @@
 import contextlib
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest.mock import patch
 
@@ -72,10 +74,10 @@ class WebCase(unittest.TestCase):
         self.outcome = {'ok': True, 'message': 'Hecho.', 'error': '', 'data': {}, 'operation': None}
         self.start_server()
 
-    def start_server(self, runner=None):
+    def start_server(self, runner=None, snapshots=None):
         listener = web_local.make_listener()
         self.server = web_local.Server(listener, self.state, runner=runner or self.run_step,
-                                       snapshots=web_local.Snapshots(source=lambda: FAKE_SNAPSHOT),
+                                       snapshots=snapshots or web_local.Snapshots(source=lambda: FAKE_SNAPSHOT),
                                        lock_path=self.root / 'action.lock')
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
@@ -337,6 +339,63 @@ class LimitTests(WebCase):
         self.assertEqual(response.status, 200)
 
 
+class ErrorHandlingTests(WebCase):
+    @staticmethod
+    def plugin_error_classes():
+        import harness
+        import native_plugins
+        import team
+        import usage_start
+        return (harness.HarnessError, native_plugins.PluginError, team.TeamError, usage_start.UsageStartError)
+
+    def test_a_corrupt_settings_file_gives_a_generic_500_not_a_dropped_connection(self):
+        config = Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team'
+        config.mkdir(parents=True, exist_ok=True)
+        (config / 'settings.json').write_text('{esto no es json')
+        self.start_server(snapshots=web_local.Snapshots())  # panel_snapshot real
+        cookie, _ = self.session()
+        response, data = self.request('GET', '/api/state', cookie=cookie)
+        self.assertEqual(response.status, 500)
+        self.assertEqual(set(data), {'ok', 'error'})  # genérico: sin traza ni detalle
+        self.assertFalse(data['ok'])
+        self.assertNotIn('Traceback', json.dumps(data))
+        self.assertNotIn(str(config), json.dumps(data))
+        self.assertEqual(self.request('GET', '/api/health')[0].status, 200)  # el servidor sigue atendiendo
+
+    def test_every_plugin_error_type_is_caught_by_the_api(self):
+        for error in self.plugin_error_classes():
+            def broken(error=error):
+                raise error('detalle interno /home/x con traza')
+            self.state = web_local.WebState(CODE, clock=self.clock)  # el código es de un solo uso
+            self.start_server(snapshots=web_local.Snapshots(source=broken))
+            cookie, _ = self.session()
+            response, data = self.request('GET', '/api/state', cookie=cookie)
+            self.assertEqual((response.status, data['ok']), (500, False), error)
+            self.assertNotIn('detalle', json.dumps(data))
+
+    def test_an_action_that_worked_is_not_turned_into_an_error_when_the_state_cannot_be_read(self):
+        def broken():
+            raise web_local.native_plugins.PluginError('roto')
+        self.start_server(snapshots=web_local.Snapshots(source=broken))
+        cookie, csrf = self.session()
+        response, data = self.act('team-github', {'enabled': True}, cookie=cookie, csrf=csrf)
+        self.assertEqual((response.status, data['ok'], data['state']), (200, True, None))
+
+    def test_the_cli_reports_a_failed_start_cleanly_for_every_error_type(self):
+        for error in self.plugin_error_classes():
+            with self.subTest(error=error.__name__), patch.object(web_local, 'start', side_effect=error('secreto /home/x/y')):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(web_local.main(['start'], out=io.StringIO()), 1)
+                self.assertNotIn('Traceback', err.getvalue())
+                self.assertTrue(err.getvalue().strip())
+        # la clase de harness.py lanzado como script (__main__) también se reconoce
+        main_module = types.ModuleType('__main__')
+        main_module.HarnessError = type('HarnessError', (Exception,), {})
+        with patch.dict(sys.modules, {'__main__': main_module}):
+            self.assertIn(main_module.HarnessError, web_local.domain_errors())
+
+
 class ActionTests(WebCase):
     def test_every_action_maps_to_one_fixed_argv(self):
         cookie, csrf = self.session()
@@ -503,6 +562,26 @@ class DataTests(WebCase):
         self.assertEqual(clean['nested'][0]['tokens'], 5)  # contadores numéricos se conservan
         self.assertEqual(clean['path'], '~/proyecto')
         self.assertTrue(clean['enabled'])
+
+    def test_sanitize_replaces_the_home_folder_anywhere_in_the_text(self):
+        home = '/home/ana'
+        clean = web_local.sanitize({
+            'a': 'falló al leer /home/ana/.config/x y /home/ana/.local', 'b': 'ruta=/home/ana.', 'c': 'file:///home/ana/p',
+            'd': '(/home/ana)', 'e': '/home/ana', 'f': ['en /home/ana/a, luego /home/ana/b'],
+            'otra': '/home/ana2/x y /srv/home/ana/x y /home/ana-x', 'sin': 'nada que ocultar'}, home)
+        self.assertEqual(clean['a'], 'falló al leer ~/.config/x y ~/.local')
+        self.assertEqual((clean['b'], clean['c'], clean['d'], clean['e']), ('ruta=~.', 'file://~/p', '(~)', '~'))
+        self.assertEqual(clean['f'], ['en ~/a, luego ~/b'])
+        self.assertEqual(clean['otra'], '/home/ana2/x y /srv/home/ana/x y /home/ana-x')  # otra carpeta: intacta
+        self.assertNotIn(home + '/', json.dumps({k: v for k, v in clean.items() if k != 'otra'}))
+        self.assertEqual(web_local.sanitize('/home/ana/x', '/'), '/home/ana/x')
+
+    def test_deadlines_use_the_boottime_clock(self):
+        self.assertAlmostEqual(web_local.now(), time.clock_gettime(time.CLOCK_BOOTTIME), delta=1)
+        self.assertIs(web_local.WebState(CODE)._clock, web_local.now)
+        with patch.object(time, 'monotonic', side_effect=AssertionError('plazo con CLOCK_MONOTONIC')):
+            web_local.WebState(CODE).should_close()
+            web_local.Snapshots(source=lambda: FAKE_SNAPSHOT).get()
 
     def test_projection_redacts_secrets_planted_in_whitelisted_fields(self):
         snapshot = json.loads(json.dumps(FAKE_SNAPSHOT))
