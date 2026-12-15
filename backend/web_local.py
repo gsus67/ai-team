@@ -989,8 +989,9 @@ def serve(fd, idle_seconds, code_ttl):
     code = sys.stdin.readline(64).strip()
     if not code:
         return 1
-    # Familia y tipo explícitos (como make_listener): WSL1 no implementa SO_DOMAIN/SO_TYPE.
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM, fileno=fd)
+    # Familia, tipo y protocolo explícitos: con proto=-1 CPython consulta SO_PROTOCOL,
+    # que WSL1 puede rechazar con Errno 92.
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM, 0, fileno=fd)
     state = WebState(code, idle=idle_seconds, code_ttl=code_ttl)
     server = Server(listener, state)
     stop_event = threading.Event()
