@@ -463,15 +463,21 @@ class Server(ThreadingHTTPServer):
             entries = os.listdir('/proc')
         except OSError:
             return True  # sin /proc no se puede distinguir: se mantiene la comprobación por señal
+        if str(os.getpid()) not in entries:
+            return True  # /proc vacío o de otro espacio de nombres (chroot sin montar): no se puede comprobar
+        target = str(pgid).encode()
         for entry in entries:
             if not entry.isdigit():
                 continue
             try:
-                stat = Path(f'/proc/{entry}/stat').read_text()
-            except OSError:
+                stat = Path(f'/proc/{entry}/stat').read_bytes()  # el nombre del proceso son bytes crudos, no UTF-8
+            except (OSError, ValueError):
                 continue  # terminó mientras se recorría
-            fields = stat.rpartition(')')[2].split()  # tras el nombre: estado, ppid, pgrp, ...
-            if len(fields) > 2 and fields[0] != 'Z' and fields[2] == str(pgid):
+            fields = stat.rpartition(b')')[2].split()  # tras el nombre: estado, ppid, pgrp, ..., num_threads (17)
+            if len(fields) < 18 or fields[2] != target:
+                continue
+            # un líder zombi con otros hilos vivos (terminó su hilo principal) sigue ejecutando código
+            if fields[0] != b'Z' or fields[17] not in (b'0', b'1'):
                 return True
         return False
 
