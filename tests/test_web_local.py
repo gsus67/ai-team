@@ -741,7 +741,16 @@ class ShutdownTests(WebCase):
         except ProcessLookupError:
             return True
         # en un contenedor el PID 1 no recoge zombis: un proceso muerto sigue existiendo en estado Z
-        return proc_state(pid) == 'Z'
+        if proc_state(pid) == 'Z':
+            return True
+        if proc_state(pid) is not None:
+            return False
+        # carrera: el zombi se recogió entre os.kill y la lectura de /proc
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
 
     @unittest.skipUnless(Path('/proc/self/stat').exists(), 'necesita /proc')
     def test_a_group_with_only_zombies_counts_as_empty(self):
@@ -752,6 +761,44 @@ class ShutdownTests(WebCase):
             self.assertLess(time.monotonic(), deadline, 'el líder no pasó a zombi')
             time.sleep(0.01)
         self.assertFalse(web_local.Server._group_alive(leader.pid))
+
+    @staticmethod
+    def stat_line(name, state, pgid, threads=1):
+        """Línea de /proc/<pid>/stat: tras el nombre van estado, ppid, pgrp, session y 11 campos, prioridad y nice hasta num_threads."""
+        return b'4242 (' + name + b') ' + f'{state} 1 {pgid} {pgid} 0 0 0 0 0 0 0 0 0 0 0 20 0 {threads} 0'.encode()
+
+    def fake_proc(self, stats):
+        """Simula /proc: {pid: bytes de stat}; el PID propio se añade como proceso de otro grupo."""
+        stats = {str(os.getpid()): self.stat_line(b'python', 'S', 1), **{str(k): v for k, v in stats.items()}}
+
+        def read_bytes(path):
+            try:
+                return stats[path.parent.name]
+            except KeyError:
+                raise FileNotFoundError(path) from None
+
+        return (patch.object(web_local.os, 'killpg'), patch.object(web_local.os, 'listdir', return_value=list(stats)),
+                patch.object(web_local.Path, 'read_bytes', read_bytes))
+
+    def alive_with(self, stats, pgid=4242):
+        patches = self.fake_proc(stats)
+        with patches[0], patches[1], patches[2]:
+            return web_local.Server._group_alive(pgid)
+
+    def test_a_process_name_that_is_not_utf8_does_not_abort_the_scan(self):
+        self.assertTrue(self.alive_with({'4242': self.stat_line(b'\xff\xfe\x80', 'S', 4242)}))
+        self.assertFalse(self.alive_with({'4242': self.stat_line(b'\xff\x80', 'Z', 4242)}))
+
+    def test_a_name_with_parentheses_and_spaces_is_parsed_after_the_last_parenthesis(self):
+        self.assertTrue(self.alive_with({'4242': self.stat_line(b'a) Z (b', 'S', 4242)}))
+
+    def test_an_empty_proc_counts_the_group_as_alive(self):
+        with patch.object(web_local.os, 'killpg'), patch.object(web_local.os, 'listdir', return_value=[]):
+            self.assertTrue(web_local.Server._group_alive(4242))
+
+    def test_a_zombie_leader_with_other_threads_counts_as_alive(self):
+        self.assertTrue(self.alive_with({'4242': self.stat_line(b'app', 'Z', 4242, 3)}))
+        self.assertFalse(self.alive_with({'4242': self.stat_line(b'app', 'Z', 4242, 1)}))
 
     def test_a_group_with_a_live_member_is_alive(self):
         leader = subprocess.Popen(['sleep', '30'], start_new_session=True)
