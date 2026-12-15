@@ -14,7 +14,7 @@ class PriceTableTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        patcher = patch.dict(os.environ, {'HOME': str(self.home)}); patcher.start(); self.addCleanup(patcher.stop)
+        patcher = patch.dict(os.environ, {'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home / '.config')}); patcher.start(); self.addCleanup(patcher.stop)
         self.file = self.home / '.config/omarchy/agents/prices.json'
 
     def test_rows_list_every_model_and_never_create_the_file(self):

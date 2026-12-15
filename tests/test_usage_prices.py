@@ -1,7 +1,9 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/usage'))
@@ -49,6 +51,18 @@ class PricesTests(unittest.TestCase):
     def test_loading_without_creating_leaves_no_file_behind(self):
         self.assertEqual(prices.load_prices(self.path, create=False), prices.DEFAULT_PRICES)
         self.assertFalse(self.path.exists())
+
+    def test_load_ignores_the_home_directory_unless_a_legacy_file_is_passed(self):
+        home = self.path.parent.parent / 'home'
+        old = home / '.config/omarchy/agents/prices.json'
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({'m': {'input': 1.5}}))
+        with unittest.mock.patch.dict(os.environ, {'HOME': str(home)}):
+            self.assertEqual(prices.load_prices(self.path, create=False), prices.DEFAULT_PRICES)
+            self.assertEqual(prices.load_prices(self.path, create=False, legacy=prices.legacy_path())['m']['input'], 1.5)
+            self.path.parent.mkdir(parents=True)
+            self.path.write_text(json.dumps({'m': {'input': 2.5}}))
+            self.assertEqual(prices.load_prices(self.path, legacy=old)['m']['input'], 2.5)
 
     def test_load_keeps_a_corrupt_file_untouched_and_falls_back_to_defaults(self):
         self.path.parent.mkdir(parents=True)

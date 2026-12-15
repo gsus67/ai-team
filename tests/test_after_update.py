@@ -117,7 +117,7 @@ class AfterUpdateTests(unittest.TestCase):
         with patch.object(harness.shutil, 'which', return_value=None):
             code, reply = self.command('status')
         self.assertEqual(code, 0)
-        self.assertEqual(reply['data'].get('host'), {'name': 'swayshell', 'version': '', 'cli': cli})
+        self.assertEqual(reply['data'].get('host'), {'name': 'swayshell', 'version': '', 'cli': cli, 'available': True, 'detail': ''})
         self.assertEqual(reply['data']['omarchyVersion'], '')
 
     def test_unchanged_version_does_no_work(self):

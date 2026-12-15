@@ -24,7 +24,7 @@ class AutofillTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        patcher = patch.dict(os.environ, {'HOME': str(self.home)}); patcher.start(); self.addCleanup(patcher.stop)
+        patcher = patch.dict(os.environ, {'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home / '.config')}); patcher.start(); self.addCleanup(patcher.stop)
 
     def reply(self, text, code=0, codex=False):
         stdout = (json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': text}}) if codex

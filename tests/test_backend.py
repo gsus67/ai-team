@@ -394,7 +394,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual((usage["pending"], usage["windowDays"], usage["total"]), (True, 30, None))
 
     def prices_file(self):
-        return self.root / ".config/omarchy/agents/prices.json"
+        return self.root / "config/omarchy/agents/prices.json"
 
     def test_status_lists_the_price_table_without_creating_the_file(self):
         _, reply = self.run_cli("status")

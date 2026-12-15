@@ -153,13 +153,13 @@ class MemoryBackupTests(unittest.TestCase):
         memory_backups.configure(self.config,str(self.destination),24,7,True)
         folder=self.root/'config/systemd/user';folder.mkdir(parents=True)
         foreign=folder/(memory_backups.UNIT+'.service');foreign.write_text('Keep foreign unit.')
-        with patch.object(memory_backups.subprocess,'run') as command:
+        with patch.object(memory_backups.shutil,'which',return_value='/usr/bin/systemctl'),patch.object(memory_backups.subprocess,'run') as command:
             with self.assertRaises(memory_backups.BackupError):memory_backups.apply_timer(self.config,self.root/'harness.py')
             command.assert_not_called()
         self.assertEqual(foreign.read_text(),'Keep foreign unit.')
         self.assertFalse((folder/(memory_backups.UNIT+'.timer')).exists())
         foreign.unlink()
-        with patch.object(memory_backups.subprocess,'run') as command:
+        with patch.object(memory_backups.shutil,'which',return_value='/usr/bin/systemctl'),patch.object(memory_backups.subprocess,'run') as command:
             command.return_value.returncode=0
             memory_backups.apply_timer(self.config,self.root/'Plugin $ % with spaces/harness.py')
         service=foreign.read_text();timer=(folder/(memory_backups.UNIT+'.timer')).read_text()
@@ -170,7 +170,7 @@ class MemoryBackupTests(unittest.TestCase):
         self.assertIn('OnCalendar=hourly',timer)
         self.assertIn('%%',service)
         self.config['backup']['enabled']=False
-        with patch.object(memory_backups.subprocess,'run') as command:
+        with patch.object(memory_backups.shutil,'which',return_value='/usr/bin/systemctl'),patch.object(memory_backups.subprocess,'run') as command:
             command.return_value.returncode=0
             memory_backups.apply_timer(self.config,self.root/'harness.py')
         self.assertFalse(foreign.exists())

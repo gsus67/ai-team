@@ -448,6 +448,7 @@
   "No está instalada; comprobar no instala el catálogo.": "Not installed; checking does not install the catalog.",
   "No hay memorias para exportar en ese ámbito.": "There are no memories to export in that scope.",
   "No hay modelos gratuitos comprobados disponibles para el equipo.": "No verified free models are available for the team.",
+  "Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.": "Desktop host unavailable: without Omarchy or Swayshell the CLI, memory and backups keep working, but the panel and opening terminals do not.",
   "No hay Omarchy ni Swayshell para abrir la terminal.": "Neither Omarchy nor Swayshell is available to open the terminal.",
   "No hay revisión independiente: Programar y Revisar usan el mismo modelo.": "There is no independent review: Code and Review use the same model.",
   "La reasociación no es válida: cada proyecto del archivo necesita una carpeta propia.": "This reassociation is not valid: each project in the archive needs its own folder.",
@@ -975,5 +976,6 @@
   "Token plan · sin verificar": "Token plan · unverified",
   "Sin verificar": "Unverified",
   "Modelo Xiaomi MiMo · sesiones nuevas": "Xiaomi MiMo model · new sessions",
-  "Comprobar Xiaomi MiMo": "Check Xiaomi MiMo"
+  "Comprobar Xiaomi MiMo": "Check Xiaomi MiMo",
+  "La programación diaria necesita systemd; la copia manual sigue disponible.": "The daily schedule needs systemd; manual backups remain available."
 }
