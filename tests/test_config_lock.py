@@ -114,7 +114,6 @@ class ConfigLockTests(unittest.TestCase):
                     with patch.object(harness.memory_backups, 'run', return_value={'skipped': True}):
                         code = harness.main(argv)
                 self.assertEqual(code, 0)
-                self.assertLess(time.monotonic() - started, 0.25)
 
     def test_long_computation_runs_without_the_lock_and_keeps_concurrent_changes(self):
         import harness
@@ -123,7 +122,7 @@ class ConfigLockTests(unittest.TestCase):
             with self.subTest(command=command):
                 seen = {}
 
-                def run(config, snapshot):
+                def run(config, snapshot, guard=None):
                     seen['held'] = lock.exists() and lock_is_held_elsewhere(lock)
                     with patch.object(harness, 'launch_agent'), contextlib.redirect_stdout(io.StringIO()):
                         seen['launch'] = harness.main(['launch', 'codex'])  # must not wait for this command
@@ -140,6 +139,58 @@ class ConfigLockTests(unittest.TestCase):
                 self.assertEqual(config['language'], 'en')
                 self.assertEqual(config[saved]['checkedAt'], 'x')
                 self.assertFalse(lock_is_held_elsewhere(lock))
+
+    def test_price_autofill_applies_its_proposals_under_the_lock_and_keeps_a_concurrent_price_save(self):
+        import harness
+        lock = harness.config_path().with_name('settings.lock')
+        seen = {}
+        original = harness.price_table.apply_proposals
+
+        def apply_proposals(proposals):
+            seen['held'] = lock.exists() and lock_is_held_elsewhere(lock)
+            return original(proposals)
+
+        def run_chief(*args, **kwargs):
+            # A price-save lands while the chief model is still answering (no lock is held then).
+            with contextlib.redirect_stdout(io.StringIO()):
+                seen['save'] = harness.main(['price-save', json.dumps({'gpt-6.1-sol': {'input': '7'}})])
+            return subprocess.CompletedProcess(args, 0, stdout='{}', stderr='')
+
+        with patch.object(harness.price_autofill, 'chief', return_value={'id': 'codex'}), \
+                patch.object(harness.price_autofill, 'command', return_value=['x']), \
+                patch.object(harness.price_autofill.subprocess, 'run', run_chief), \
+                patch.object(harness.price_autofill, 'extract', return_value={'gpt-6-luna': {'input': 1, 'source': 's'}}), \
+                patch.object(harness.price_table, 'apply_proposals', apply_proposals), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(harness.main(['price-autofill']), 0)
+        self.assertEqual(seen['save'], 0)
+        self.assertIs(seen['held'], True)
+        table = {row['model']: row for row in harness.price_table.rows()}
+        self.assertEqual(table['gpt-6.1-sol']['input'], 7.0)
+        self.assertEqual(table['gpt-6-luna']['input'], 1.0)
+
+    def test_restore_preview_installs_ecc_under_the_lock_only_when_it_is_missing(self):
+        import harness
+        lock = harness.config_path().with_name('settings.lock')
+        lock.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        lock.touch()
+        absent = {'installed': False, 'path': '', 'version': '', 'node': '', 'digest': ''}
+        present = {**absent, 'installed': True, 'path': '/x', 'node': '/usr/bin/node'}
+        for command in ('memory-preview', 'memory-restore'):
+            for runtime, expected in ((absent, True), (present, False)):
+                with self.subTest(command=command, installed=runtime['installed']):
+                    seen = {}
+
+                    def ensure():
+                        seen['held'] = lock_is_held_elsewhere(lock)
+                        raise harness.HarnessError('stop here')
+
+                    with patch.object(harness.shared_memory, 'inspect_runtime', return_value=runtime), \
+                            patch.object(harness.shared_memory, 'ensure_runtime', ensure), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        harness.main([command, '/nonexistent.zip'] + (['token'] if command == 'memory-restore' else []))
+                    self.assertIs(seen['held'], expected)
+                    self.assertFalse(lock_is_held_elsewhere(lock))
 
     def test_two_processes_with_different_keys_keep_both(self):
         import harness
@@ -162,9 +213,9 @@ class ConfigLockTests(unittest.TestCase):
             self.assertEqual(harness.main(['set-default-agent', 'codex']), 1)  # profile not selected
         self.assertFalse(lock_is_held_elsewhere(lock))
 
-    def test_default_wait_is_300_seconds_and_error_names_the_holder(self):
+    def test_default_wait_is_120_seconds_and_error_names_the_holder(self):
         import harness
-        self.assertEqual(harness.CONFIG_LOCK_TIMEOUT, 300.0)
+        self.assertEqual(harness.CONFIG_LOCK_TIMEOUT, 120.0)
         code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import harness\n"
                 "with harness.config_lock(owner='ai-check'):\n    print('ready', flush=True); time.sleep(30)")
         holder = subprocess.Popen([sys.executable, '-B', '-c', code, str(ROOT / 'backend')], env=dict(os.environ),

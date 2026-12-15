@@ -241,6 +241,10 @@ class AfterUpdateTests(unittest.TestCase):
                                       harness.BACKEND_OPERATION_TIMEOUT_SECONDS,
                                       safe_updates.BACKEND_OPERATION_TIMEOUT_SECONDS)
         self.assertGreater(int(interval.group(1)), longest_backend_seconds * 1000)
+        # Waiting for the settings lock must end clearly before the panel kills the backend (240 s)
+        # and before the setup wizard gives up (180 s), leaving room for the work after the wait.
+        self.assertLessEqual(harness.CONFIG_LOCK_TIMEOUT, 180 * 0.75)
+        self.assertLessEqual(harness.CONFIG_LOCK_TIMEOUT, int(interval.group(1)) / 1000 * 0.5)
 
     def test_second_run_after_an_update_does_not_restart_again(self):
         self.configured('previous')

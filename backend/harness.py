@@ -118,7 +118,7 @@ def after_update_lock(timeout=20.0, interval=0.25):
         os.close(descriptor)
 
 
-CONFIG_LOCK_TIMEOUT = 300.0
+CONFIG_LOCK_TIMEOUT = 120.0
 _config_lock_state = threading.local()
 
 
@@ -1233,7 +1233,8 @@ def _main(argv=None):
                 raise HarnessError(str(error)) from None
             message = tr('Precio guardado.')
         elif args.command == 'price-autofill':
-            outcome = price_autofill.run(config, status(config, include_usage=False))  # network: no lock
+            outcome = price_autofill.run(config, status(config, include_usage=False),  # network: no lock
+                                         lambda: config_lock(owner=args.command))  # only applying the prices is locked
             with config_lock(owner=args.command):
                 config = load_config()
                 config['priceAutofill'] = outcome
@@ -1519,7 +1520,15 @@ def _main(argv=None):
         elif args.command in ("memory-export","memory-doctor","memory-preview","memory-restore"):
             # Reviewing a backup is an explicit action, so a new machine may install ECC here; no agent is involved.
             restoring=args.command in ("memory-preview","memory-restore")
-            runtime=shared_memory.ensure_runtime() if restoring else shared_memory.inspect_runtime()
+            if restoring:
+                current=shared_memory.inspect_runtime()
+                if current["installed"] and current["node"]:
+                    runtime=shared_memory.ensure_runtime()
+                else:
+                    with config_lock(owner=args.command):  # installing ECC changes shared state: not at the same time as another writer
+                        runtime=shared_memory.ensure_runtime()
+            else:
+                runtime=shared_memory.inspect_runtime()
             store=shared_memory.data_root()/"memory"
             key_map,folders=restore_map(args.project_map) if restoring else ({},{})
             with memory_backups.lock():
