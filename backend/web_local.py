@@ -454,11 +454,26 @@ class Server(ThreadingHTTPServer):
 
     @staticmethod
     def _group_alive(pgid):
+        """¿Queda algún miembro vivo en el grupo? Los zombis no cuentan: en un contenedor el PID 1 puede no recogerlos."""
         try:
             os.killpg(pgid, 0)
         except (ProcessLookupError, PermissionError):
             return False
-        return True
+        try:
+            entries = os.listdir('/proc')
+        except OSError:
+            return True  # sin /proc no se puede distinguir: se mantiene la comprobación por señal
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                stat = Path(f'/proc/{entry}/stat').read_text()
+            except OSError:
+                continue  # terminó mientras se recorría
+            fields = stat.rpartition(')')[2].split()  # tras el nombre: estado, ppid, pgrp, ...
+            if len(fields) > 2 and fields[0] != 'Z' and fields[2] == str(pgid):
+                return True
+        return False
 
     @staticmethod
     def _terminate(child):

@@ -61,6 +61,14 @@ def listening_addresses(port):
     return found
 
 
+def proc_state(pid):
+    """Estado del proceso según /proc (p. ej. 'Z' zombi); None si no se puede leer."""
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rpartition(')')[2].split()[0]
+    except (OSError, IndexError):
+        return None
+
+
 class WebCase(unittest.TestCase):
     runner_calls = None
 
@@ -732,7 +740,24 @@ class ShutdownTests(WebCase):
             os.kill(pid, 0)
         except ProcessLookupError:
             return True
-        return False
+        # en un contenedor el PID 1 no recoge zombis: un proceso muerto sigue existiendo en estado Z
+        return proc_state(pid) == 'Z'
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'necesita /proc')
+    def test_a_group_with_only_zombies_counts_as_empty(self):
+        leader = subprocess.Popen(['true'], start_new_session=True)  # sin recoger: queda zombi y líder del grupo
+        self.addCleanup(leader.wait)
+        deadline = time.monotonic() + 10
+        while proc_state(leader.pid) != 'Z':
+            self.assertLess(time.monotonic(), deadline, 'el líder no pasó a zombi')
+            time.sleep(0.01)
+        self.assertFalse(web_local.Server._group_alive(leader.pid))
+
+    def test_a_group_with_a_live_member_is_alive(self):
+        leader = subprocess.Popen(['sleep', '30'], start_new_session=True)
+        self.addCleanup(leader.wait)
+        self.addCleanup(leader.kill)
+        self.assertTrue(web_local.Server._group_alive(leader.pid))
 
     def test_stop_kills_a_grandchild_that_ignores_sigterm_before_the_lock_is_released(self):
         pid = self.wait_for_pid_after(self.stubborn_grandchild())
