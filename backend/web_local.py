@@ -8,6 +8,7 @@ el proceso se cierra tras 30 min sin uso o al parar. Sin frameworks, CDN ni tele
 
 import i18n
 from i18n import tr
+import wsl_host
 
 import argparse
 import contextlib
@@ -910,10 +911,10 @@ def url(port):
 
 
 def open_browser(address):
-    opener = shutil.which('xdg-open')
-    if not opener:
+    command = wsl_host.browser_command(address, wsl=wsl_host.detect()['wsl'])
+    if not command:
         return False
-    subprocess.Popen([opener, address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return True
 
@@ -945,7 +946,7 @@ def main(argv=None, *, out=None):
             info, code = start()
             _announce(info, code, out)
             if args.command == 'open' and not open_browser(url(info['port'])):
-                print(tr('No hay xdg-open: abre la dirección en tu navegador.'), file=out)
+                print(tr('No hay navegador que abrir desde aquí: abre la dirección en tu navegador.'), file=out)
             return 0
         if args.command == 'stop':
             print(tr('Servidor web parado; las sesiones quedaron revocadas.') if stop() else tr('El servidor web no estaba en marcha.'), file=out)
