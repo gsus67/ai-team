@@ -5,7 +5,8 @@ SWAYSHELLCTL ?= swayshellctl
 check: validate test lint smoke
 
 validate:
-	omarchy plugin validate .
+	@if command -v omarchy >/dev/null 2>&1; then omarchy plugin validate .; \
+	else echo "omarchy no disponible: validate omitido (el validador es de Omarchy)"; fi
 
 test:
 	python3 -m unittest discover -s tests -q

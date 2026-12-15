@@ -204,7 +204,16 @@ def _units(script):
             '.timer':prefix+'[Unit]\nDescription=Retry due ECC memory backups\n[Timer]\nOnCalendar=hourly\nPersistent=true\nRandomizedDelaySec=5m\n[Install]\nWantedBy=timers.target\n'}
 
 
+def ensure_systemd(enabled):
+    """Fails before any change when systemd is needed (enable, or remove managed units) but ``systemctl`` is not found on PATH; it does not check that a user systemd instance is running."""
+    if shutil.which('systemctl'):return
+    folder=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user'
+    if enabled or any((folder/(UNIT+suffix)).exists() for suffix in ('.service','.timer')):
+        raise BackupError(tr('La programación diaria necesita systemd; la copia manual sigue disponible.'))
+
+
 def apply_timer(config,script):
+    ensure_systemd(settings(config)['enabled'])
     value=settings(config);folder=memory_archive.safe_path(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user')
     expected=_units(script);previous=value.get('unitHashes',{});entries=[]
     for suffix,text in expected.items():
