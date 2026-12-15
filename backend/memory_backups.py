@@ -137,8 +137,10 @@ def prune(folder,runtime,target_id,keep,newest):
     valid.sort(key=lambda item:item[2],reverse=True)
     removed=0
     for path,fingerprint,_ in valid[max(0,keep-1):]:
-        if memory_archive.digest(memory_archive.read_file(path,memory_archive.MAX_BYTES+4*1024*1024))==fingerprint:
-            path.unlink();removed+=1
+        try:  # one unreadable or unremovable copy must not stop the rest of the retention
+            if memory_archive.digest(memory_archive.read_file(path,memory_archive.MAX_BYTES+4*1024*1024))==fingerprint:
+                path.unlink();removed+=1
+        except (OSError,memory_archive.ArchiveError):continue
     return removed
 
 
