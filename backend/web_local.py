@@ -12,6 +12,7 @@ from i18n import tr
 import argparse
 import hashlib
 import hmac
+import io
 import http.cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -40,13 +41,14 @@ CODE_TTL_SECONDS = 10 * 60
 MAX_ATTEMPTS = 5
 MAX_BODY = 16 * 1024
 SOCKET_TIMEOUT = 10
+REQUEST_DEADLINE = 10  # plazo absoluto de cabeceras + cuerpo; SOCKET_TIMEOUT solo acota cada operación
 MAX_CONNECTIONS = 16
 MAX_SESSIONS = 4
 SESSION_MAX_AGE = 8 * 3600
 SNAPSHOT_TTL = 2.0
 START_TIMEOUT = 8.0
 STOP_TIMEOUT = 5.0
-COOKIE = 'aiteam_session'
+COOKIE = 'aiteam_session'  # prefijo: la cookie lleva el puerto, porque las cookies no se aíslan por puerto
 CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 CODE_LENGTH = 8
 WEB_DIR = Path(__file__).resolve().parents[1] / 'web'
@@ -255,6 +257,7 @@ class WebState:
         self._failures = 0
         self._sessions = {}
         self._max_sessions, self._max_age = max_sessions, session_max_age
+        self.max_age = session_max_age
         self._last_use = clock()
         self._busy = 0
         self._lock = threading.Lock()
@@ -385,6 +388,7 @@ class Server(ThreadingHTTPServer):
         self.previews = {}
         self.allowed_hosts = frozenset({f'127.0.0.1:{port}', f'localhost:{port}'})
         self.allowed_origins = frozenset(f'http://{name}' for name in self.allowed_hosts)
+        self.cookie_name = f'{COOKIE}_{port}'
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
     def process_request(self, request, client_address):
@@ -410,11 +414,36 @@ class Server(ThreadingHTTPServer):
         threading.Thread(target=self.shutdown, daemon=True).start()
 
 
+class _DeadlineReader(io.RawIOBase):
+    """Lee del socket con un plazo absoluto: cada recv recibe solo el tiempo que queda, así que
+    un cliente que gotea bytes no puede retener un hueco más allá del plazo de la petición."""
+
+    def __init__(self, sock, deadline, each):
+        super().__init__()
+        self._sock, self._deadline, self._each = sock, deadline, each
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self._deadline - now()
+        if remaining <= 0:
+            raise TimeoutError('plazo de la petición agotado')
+        self._sock.settimeout(min(remaining, self._each))
+        return self._sock.recv_into(buffer)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'
     timeout = SOCKET_TIMEOUT
+    deadline_seconds = REQUEST_DEADLINE
     server_version = 'ai-team'
     sys_version = ''
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(_DeadlineReader(self.connection, now() + self.deadline_seconds, self.timeout))
 
     def log_message(self, *args):
         pass
@@ -424,6 +453,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # Respuestas
     def _send(self, status, body, content_type, extra=()):
+        self.connection.settimeout(self.timeout)  # la lectura dejó el tiempo que sobraba del plazo
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
@@ -432,6 +462,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(body)
+
+    def send_error(self, code, message=None, explain=None):
+        """Errores propios de http.server (400/414/431/501/505...): mismas cabeceras de seguridad, sin cuerpo HTML."""
+        self.connection.settimeout(self.timeout)
+        if self.request_version == 'HTTP/0.9':
+            self.request_version = 'HTTP/1.0'  # si no, http.server no envía cabeceras
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/plain; charset=utf-8')
+        self.send_header('Content-Length', '0')
+        self.send_header('Connection', 'close')
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        self.end_headers()
+        self.close_connection = True
 
     def _json(self, status, payload, extra=()):
         language = getattr(self, 'language', 'es')
@@ -464,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
             jar = http.cookies.SimpleCookie(header)
         except http.cookies.CookieError:
             return None, None
-        morsel = jar.get(COOKIE)
+        morsel = jar.get(self.server.cookie_name)
         sid = morsel.value if morsel else None
         if sid is None or not SESSION_PATTERN.fullmatch(sid):
             return None, None
@@ -549,7 +593,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise WebError(400, tr('Parámetros no válidos.'))
             outcome = server.state.login(body['code'])
             if outcome[0] == 'ok':
-                cookie = f'{COOKIE}={outcome[1]}; HttpOnly; SameSite=Strict; Path=/'
+                cookie = f'{server.cookie_name}={outcome[1]}; HttpOnly; SameSite=Strict; Path=/; Max-Age={server.state.max_age}'
                 return self._json(200, {'ok': True, 'csrf': outcome[2]}, (('Set-Cookie', cookie),))
             if outcome[0] == 'bad':
                 return self._fail(403, tr('Código incorrecto.'), remaining=outcome[1])
@@ -561,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
             raise WebError(403, tr('Falta el token CSRF.'))
         if path == '/api/logout':
             server.state.logout(sid)
-            return self._json(200, {'ok': True}, (('Set-Cookie', f'{COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'),))
+            return self._json(200, {'ok': True}, (('Set-Cookie', f'{server.cookie_name}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'),))
         if path == '/api/action':
             if set(body) != {'action', 'params'} or type(body['action']) is not str or not isinstance(body['params'], dict):
                 raise WebError(400, tr('Parámetros no válidos.'))

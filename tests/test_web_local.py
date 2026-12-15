@@ -104,7 +104,7 @@ class WebCase(unittest.TestCase):
         if origin is not None:
             sent['Origin'] = origin
         if cookie:
-            sent['Cookie'] = f'{web_local.COOKIE}={cookie}'
+            sent['Cookie'] = f'{web_local.COOKIE}_{self.port}={cookie}'
         if csrf:
             sent['X-CSRF-Token'] = csrf
         payload = raw
@@ -151,6 +151,8 @@ class AccessTests(WebCase):
         flags = response.getheader('Set-Cookie')
         self.assertIn('HttpOnly', flags)
         self.assertIn('SameSite=Strict', flags)
+        self.assertIn(f'Max-Age={web_local.SESSION_MAX_AGE}', flags)  # no es una cookie de sesión eterna del navegador
+        self.assertTrue(flags.startswith(f'{web_local.COOKIE}_{self.port}='))
         self.assertGreaterEqual(len(cookie), 40)
         self.assertNotIn(CODE, json.dumps(data))
         again, payload, _ = self.login()
@@ -158,6 +160,21 @@ class AccessTests(WebCase):
         self.assertTrue(payload['closed'])
         # la sesión creada sigue funcionando
         self.assertEqual(self.request('GET', '/api/state', cookie=cookie)[0].status, 200)
+
+    def test_the_session_cookie_is_isolated_per_port(self):
+        _, _, cookie = self.login()
+        other = f'{web_local.COOKIE}_{self.port + 1}'  # cookie de otro servidor local: cookies no se aíslan por puerto
+        sent = {'Cookie': f'{other}={cookie}'}
+        self.assertFalse(self.request('GET', '/api/session', headers=sent)[1]['authenticated'])
+        self.assertFalse(self.request('GET', '/api/session', headers={'Cookie': f'{web_local.COOKIE}={cookie}'})[1]['authenticated'])
+        self.assertTrue(self.request('GET', '/api/session', cookie=cookie)[1]['authenticated'])
+
+    def test_logout_clears_the_cookie_with_the_same_name(self):
+        cookie, csrf = self.session()
+        response, _ = self.request('POST', '/api/logout', {}, cookie=cookie, csrf=csrf)
+        header = response.getheader('Set-Cookie')
+        self.assertTrue(header.startswith(f'{web_local.COOKIE}_{self.port}=;'))
+        self.assertIn('Max-Age=0', header)
 
     def test_the_code_accepts_lowercase_and_hyphen_but_never_a_wrong_one(self):
         self.assertEqual(self.login('abcd-2345')[0].status, 200)
@@ -307,6 +324,69 @@ class LimitTests(WebCase):
         self.assertEqual(self.post_raw(['Content-Type: text/plain', 'Content-Length: 2'], b'{}'), 415)
         self.assertEqual(self.post_raw(['Content-Type: application/json', 'Content-Length: 1'], b'{'), 400)
         self.assertEqual(self.post_raw(['Content-Type: application/json', 'Content-Length: 2'], b'[]'), 400)
+
+    def raw_status(self, request, *, read_all=True):
+        connection = socket.create_connection(('127.0.0.1', self.port), timeout=10)
+        self.addCleanup(connection.close)
+        connection.sendall(request)
+        data = b''
+        while chunk := connection.recv(65536):
+            data += chunk
+        head = data.split(b'\r\n\r\n', 1)[0].decode('latin-1')
+        return int(head.split(' ', 2)[1]), head
+
+    def test_errors_raised_by_http_server_itself_carry_the_security_headers(self):
+        host = f'Host: 127.0.0.1:{self.port}\r\n'
+        cases = {
+            400: b'GARBAGE\r\n\r\n',
+            414: b'GET /' + b'a' * 70000 + b' HTTP/1.0\r\n' + host.encode() + b'\r\n',
+            431: b'GET / HTTP/1.0\r\n' + host.encode() + b''.join(b'X-%d: 1\r\n' % n for n in range(120)) + b'\r\n',
+            501: b'FOO / HTTP/1.0\r\n' + host.encode() + b'\r\n',
+            505: b'GET / HTTP/2.0\r\n' + host.encode() + b'\r\n',
+        }
+        for status, request in cases.items():
+            with self.subTest(status=status):
+                code, head = self.raw_status(request)
+                self.assertEqual(code, status)
+                lowered = head.lower()
+                for name, value in web_local.SECURITY_HEADERS:
+                    self.assertIn(f'{name.lower()}: {value.lower()}', lowered)
+                self.assertNotIn('<html', lowered)
+
+    def test_a_client_dripping_bytes_cannot_hold_a_slot_past_the_request_deadline(self):
+        with patch.object(web_local.Handler, 'deadline_seconds', 0.8), patch.object(web_local.Handler, 'timeout', 5):
+            connection = socket.create_connection(('127.0.0.1', self.port), timeout=10)
+            self.addCleanup(connection.close)
+            started, closed = time.monotonic(), False
+            try:
+                for byte in b'GET /api/health HTTP/1.0\r\nX-Slow: ' + b'a' * 100:
+                    connection.sendall(bytes([byte]))
+                    time.sleep(0.2)  # cada recv llega a tiempo: solo el plazo absoluto lo corta
+                    if time.monotonic() - started > 6:
+                        break
+            except OSError:
+                closed = True
+            if not closed:
+                closed = connection.recv(10) == b''
+        self.assertTrue(closed)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_sixteen_dripping_connections_do_not_block_a_normal_request(self):
+        with patch.object(web_local.Handler, 'deadline_seconds', 1.0), patch.object(web_local.Handler, 'timeout', 5):
+            droppers = [socket.create_connection(('127.0.0.1', self.port), timeout=10) for _ in range(web_local.MAX_CONNECTIONS)]
+            for connection in droppers:
+                self.addCleanup(connection.close)
+                connection.sendall(b'G')
+            deadline = time.monotonic() + 8
+            status = None
+            while time.monotonic() < deadline and status != 200:
+                for connection in droppers:
+                    with contextlib.suppress(OSError):
+                        connection.sendall(b'E')  # gotean para que el tiempo por recv nunca venza
+                time.sleep(0.3)
+                with contextlib.suppress(OSError, http.client.HTTPException):
+                    status = self.request('GET', '/api/health')[0].status
+        self.assertEqual(status, 200)
 
     def test_a_body_right_at_the_limit_is_read(self):
         base = len(json.dumps({'code': 'AAAA2222', 'p': ''}))
@@ -659,7 +739,7 @@ class ProcessTests(unittest.TestCase):
         connection = http.client.HTTPConnection('127.0.0.1', info['port'], timeout=10)
         headers = {'Host': f"127.0.0.1:{info['port']}", 'Origin': f"http://127.0.0.1:{info['port']}"}
         if cookie:
-            headers['Cookie'] = f'{web_local.COOKIE}={cookie}'
+            headers['Cookie'] = f"{web_local.COOKIE}_{info['port']}={cookie}"
         if csrf:
             headers['X-CSRF-Token'] = csrf
         payload = json.dumps(body).encode() if body is not None else None
