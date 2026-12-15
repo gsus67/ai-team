@@ -130,7 +130,7 @@ class ContextSettingsStoreTests(unittest.TestCase):
         self.assertEqual((saved['foreign'], saved['language']), ({'keep': [1, 2]}, 'es'))
         self.assertEqual(stat.S_IMODE(harness.config_path().stat().st_mode), 0o600)
         self.assertEqual(sorted(p.name for p in harness.config_path().parent.iterdir()),
-                         [harness.config_path().name])
+                         [harness.config_path().name, 'settings.lock'])  # sin temporales residuales
 
 
 class ContextPageDefaultScopeTests(unittest.TestCase):

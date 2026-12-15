@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import native_plugins
@@ -117,6 +118,42 @@ def after_update_lock(timeout=20.0, interval=0.25):
         os.close(descriptor)
 
 
+CONFIG_LOCK_TIMEOUT = 60.0
+_config_lock_state = threading.local()
+
+
+@contextlib.contextmanager
+def config_lock(timeout=None, interval=0.1):
+    """Serialise read-modify-write cycles of settings.json between processes (flock; reentrant per thread)."""
+    if getattr(_config_lock_state, 'depth', 0):
+        _config_lock_state.depth += 1
+        try:
+            yield
+        finally:
+            _config_lock_state.depth -= 1
+        return
+    path = config_path().with_name('settings.lock')
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    descriptor = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        deadline = time.monotonic() + (CONFIG_LOCK_TIMEOUT if timeout is None else timeout)
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise HarnessError(tr('Otra operación de AI Team está modificando la configuración; inténtalo de nuevo en unos segundos.')) from None
+                time.sleep(interval)
+        _config_lock_state.depth = 1
+        try:
+            yield
+        finally:
+            _config_lock_state.depth = 0
+    finally:
+        os.close(descriptor)
+
+
 def load_config():
     path = config_path()
     if path.is_symlink():
@@ -195,14 +232,15 @@ def save_config(value):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".settings-", delete=False) as output:
-            temporary = Path(output.name)
-            os.chmod(temporary, 0o600)
-            json.dump(value, output, ensure_ascii=False, indent=2)
-            output.write("\n")
-            output.flush()
-            os.fsync(output.fileno())
-        os.replace(temporary, path)
+        with config_lock():
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".settings-", delete=False) as output:
+                temporary = Path(output.name)
+                os.chmod(temporary, 0o600)
+                json.dump(value, output, ensure_ascii=False, indent=2)
+                output.write("\n")
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -1124,6 +1162,7 @@ def _main(argv=None):
         import context_state
         return context_state.main([args.command.removeprefix('context-'), *(['--instance', args.instance] if args.instance else [])])
     operation = {}
+    command_lock = contextlib.ExitStack()
     try:
         if args.command == 'catalog-context':
             try:
@@ -1137,6 +1176,8 @@ def _main(argv=None):
                 report = shared_memory.diagnose(base, args.agent)
             print(json.dumps(report, ensure_ascii=False))
             return 0 if report['usable']['ok'] else 1
+        if args.command != 'status':
+            command_lock.enter_context(config_lock())  # one read-modify-write of settings.json at a time
         config = load_config()
         message = ""
         if args.command == 'set-language':
@@ -1511,6 +1552,8 @@ def _main(argv=None):
         return failure(tr('La respuesta o configuración del gestor nativo no es compatible. No se marcará la conexión como comprobada.'), operation)
     except (HarnessError, team.TeamError, native_plugins.PluginError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         return failure(error, operation)
+    finally:
+        command_lock.close()
 
 
 if __name__ == "__main__":

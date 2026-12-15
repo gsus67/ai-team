@@ -335,6 +335,7 @@
   "No se permite --worktree con la política de contexto activa.": "--worktree is not allowed while the context policy is active.",
   "Idioma": "Language",
   "Idioma guardado.": "Language saved.",
+  "Otra operación de AI Team está modificando la configuración; inténtalo de nuevo en unos segundos.": "Another AI Team operation is changing the settings; try again in a few seconds.",
   "Indica un reset oficial UTC vigente; no se inventa un tiempo de espera.": "Enter a current official UTC reset; no wait time will be invented.",
   "Indicación para los agentes; no bloquea otras herramientas.": "Guidance for agents; does not block other tools.",
   "Iniciar sesión": "Sign in",
