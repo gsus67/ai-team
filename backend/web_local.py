@@ -989,7 +989,8 @@ def serve(fd, idle_seconds, code_ttl):
     code = sys.stdin.readline(64).strip()
     if not code:
         return 1
-    listener = socket.socket(fileno=fd)
+    # Familia y tipo explícitos (como make_listener): WSL1 no implementa SO_DOMAIN/SO_TYPE.
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM, fileno=fd)
     state = WebState(code, idle=idle_seconds, code_ttl=code_ttl)
     server = Server(listener, state)
     stop_event = threading.Event()

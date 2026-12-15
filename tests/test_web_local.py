@@ -1186,5 +1186,30 @@ class ProcessTests(unittest.TestCase):
         self.assertFalse(self.http(info, 'GET', '/api/state', cookie=cookie)[1]['state']['team']['githubFlow'])
 
 
+class ServeSocketTests(unittest.TestCase):
+    """WSL1 no implementa SO_DOMAIN/SO_TYPE: serve() debe pasar familia y tipo explícitos."""
+
+    def test_serve_adopts_fd_with_explicit_family_and_type(self):
+        calls = []
+
+        class Stop(Exception):
+            pass
+
+        def fake_socket(*args, **kwargs):
+            calls.append((args, kwargs))
+            if not ({'family', 'type'} <= set(kwargs) or len(args) >= 2):
+                raise OSError(92, 'Protocol not available')  # lo que hace WSL1 al autodetectar
+            raise Stop
+
+        with patch.object(web_local.socket, 'socket', fake_socket), \
+                patch.object(web_local.sys, 'stdin', io.StringIO('codigo-sintetico\n')):
+            with self.assertRaises(Stop):
+                web_local.serve(7, 60, 60)
+        args, kwargs = calls[0]
+        family = kwargs.get('family', args[0] if args else None)
+        kind = kwargs.get('type', args[1] if len(args) > 1 else None)
+        self.assertEqual((family, kind, kwargs.get('fileno')), (socket.AF_INET, socket.SOCK_STREAM, 7))
+
+
 if __name__ == '__main__':
     unittest.main()
