@@ -31,6 +31,17 @@ class NativeToolTests(unittest.TestCase):
             with self.assertRaises(native_tools.native_plugins.PluginError):native_tools.ensure_mise('node')
         self.assertFalse((self.root/'config').exists())
 
+    def test_dependency_install_keeps_release_age_protection_unless_opted_out(self):
+        for optin, expected in ((None, '7d'), ('1', '0')):
+            environment = {'MISE_MINIMUM_RELEASE_AGE': '7d', **({'AI_TEAM_ALLOW_FRESH_RELEASES': optin} if optin else {})}
+            with self.subTest(optin=optin), patch.dict(os.environ, environment), \
+                    patch.object(native_tools, 'mise_inventory', return_value=({}, '')), \
+                    patch.object(native_tools.shutil, 'which', side_effect=lambda n: '/native/mise' if n == 'mise' else None), \
+                    patch.object(native_tools.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+                with self.assertRaises(native_tools.native_plugins.PluginError):
+                    native_tools.ensure_mise('node')
+            self.assertEqual(run.call_args.kwargs['env']['MISE_MINIMUM_RELEASE_AGE'], expected)
+
     def test_nested_installed_binary_uses_official_resolution_and_rejects_escape(self):
         directory=self.root/'install';binary=directory/'nested/ruff'
         binary.parent.mkdir(parents=True);binary.write_text('#!/bin/sh\nexit 99\n');binary.chmod(0o700)

@@ -92,7 +92,7 @@ def operate(name, action, inventory, detect, refresh):
     previous = fingerprint(current['binary']) if exists else ''
     args = [mise, 'upgrade', '--global', '--no-prune', name] if action == 'update' else [mise, 'use', '--global', '--quiet', name]
     try:
-        result = subprocess.run(args, cwd=Path.home(), env={**os.environ, 'MISE_MINIMUM_RELEASE_AGE': '0'},
+        result = subprocess.run(args, cwd=Path.home(), env=native_plugins.mise_env(),
                                 capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired as error:
         raise AgentError(tr('mise no terminó a tiempo. Comprueba el estado antes de reintentar; no se cerraron sesiones.')) from error
