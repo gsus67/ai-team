@@ -15,6 +15,8 @@ Desktop bar panel that makes your selected AI agents work as one team. It config
 
 Omarchy shell, Python 3 and mise. Node is reused or prepared with mise when memory is enabled. The Nous OAuth login needs `secret-tool` and an unlocked keyring.
 
+mise installs and updates of agent CLIs and helper tools keep your own `MISE_MINIMUM_RELEASE_AGE` (supply-chain protection). If a brand-new release is blocked by it, opt out explicitly for that run with `AI_TEAM_ALLOW_FRESH_RELEASES=1`; AI Team then sets `MISE_MINIMUM_RELEASE_AGE=0` for its own mise calls only.
+
 ## Install
 
 ```sh

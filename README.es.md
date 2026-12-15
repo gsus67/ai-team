@@ -15,6 +15,8 @@ Panel para la barra del escritorio que hace trabajar como un equipo a los agente
 
 Omarchy shell, Python 3 y mise. Al activar la memoria se reutiliza Node o se prepara con mise. El inicio de sesión OAuth de Nous necesita `secret-tool` y el llavero desbloqueado.
 
+Las instalaciones y actualizaciones con mise de las CLI de agentes y de las utilidades auxiliares conservan tu `MISE_MINIMUM_RELEASE_AGE` (protección de la cadena de suministro). Si te bloquea una versión recién publicada, desactívalo de forma explícita solo para esa ejecución con `AI_TEAM_ALLOW_FRESH_RELEASES=1`; AI Team entonces pone `MISE_MINIMUM_RELEASE_AGE=0` únicamente en sus propias llamadas a mise.
+
 ## Instalación
 
 ```sh

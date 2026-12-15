@@ -1,4 +1,5 @@
 """Exercise report transport with real synthetic child processes, no model inference."""
+import contextlib
 import importlib
 import io
 import json
@@ -233,6 +234,20 @@ class ContextRunTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(run.call_args.args[1], transport)
             self.assertEqual(run.call_args.kwargs['profile'], chosen)
+
+    def test_main_rejects_non_object_settings_with_failure_json_and_no_traceback(self):
+        previous = Path.cwd()
+        self.addCleanup(os.chdir, previous)
+        for content in ('[]', '"x"', 'null', '5'):
+            settings = self.root/'settings.json'
+            settings.write_text(content)
+            with self.subTest(content=content), patch.object(self.run, 'run') as run, \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                code = self.run.main(['--settings', str(settings), '--agent', 'claude', '--role', 'code',
+                                      '--cwd', str(self.root), '--', 'native', 'task'])
+            run.assert_not_called()
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(output.getvalue())['status'], 'failed')
 
     def test_codex_parent_conflict_is_localized_before_child(self):
         import i18n
