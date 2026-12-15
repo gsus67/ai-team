@@ -163,52 +163,25 @@ class _Loaded(dict):
 _ABSENT = object()
 
 
-def _is_unit(path):
-    """Team roles and connection receipts are written whole: their fields only make sense together."""
-    if len(path) == 3 and path[:2] == ('team', 'roles'):
-        return True
-    return len(path) == 2 and path[0] in MANAGED and path[1] in AGENTS
-
-
-def _merge_changes(base, new, fresh, path=()):
+def _merge_changes(base, new, fresh):
     """Three-way merge: keep what other processes saved, apply only what `new` changed with respect to `base`."""
     if new == base:
         return fresh
-    if _is_unit(path):
-        return new  # The most recent whole record wins, never a field-by-field mix.
     if isinstance(base, dict) and isinstance(new, dict) and isinstance(fresh, dict):
         merged = dict(fresh)
         for key in {*base, *new}:
             if key not in new:
                 merged.pop(key, None)
-                continue
-            if key in base:
-                value = _merge_changes(base[key], new[key], fresh.get(key, _ABSENT), (*path, key))
-            elif isinstance(new[key], dict):
-                # A section absent from `base` merges too: two processes creating it keep both records.
-                value = _merge_changes({}, new[key], fresh.get(key, _ABSENT), (*path, key))
+            elif key not in base:
+                merged[key] = new[key]
+            else:
+                value = _merge_changes(base[key], new[key], fresh.get(key, _ABSENT))
                 if value is _ABSENT:
-                    value = new[key]
-            else:
-                value = new[key]
-            if value is _ABSENT:
-                merged.pop(key, None)
-            else:
-                merged[key] = value
+                    merged.pop(key, None)
+                else:
+                    merged[key] = value
         return merged
     return new
-
-
-def refresh_config(config):
-    """Bring in what other processes saved while a long command ran, keeping this process's unsaved changes."""
-    base = getattr(config, 'base', None)
-    if base is None:
-        return
-    fresh = _read_config()
-    merged = _merge_changes(base, config, fresh)
-    config.clear()
-    config.update(merged)
-    config.base = copy.deepcopy(fresh)
 
 
 def load_config():
@@ -739,7 +712,6 @@ def select_agents(config: dict, wanted: set[str], *, reconcile: bool = False) ->
                 errors.append(f"{AGENTS[agent]}: {error}")
                 failed.add(agent)
 
-    refresh_config(config)  # Installing takes long: other processes may have changed settings meanwhile.
     applied = wanted - (failed - previous)
     if applied == previous and errors and not reconcile:
         raise HarnessError('; '.join(errors))
@@ -752,7 +724,6 @@ def select_agents(config: dict, wanted: set[str], *, reconcile: bool = False) ->
         save_config(config)
     for key in MANAGED:
         try:
-            refresh_config(config)  # Do not reconnect what another process disabled meanwhile.
             manage_component(config, key, 'sync', previous_selected=previous)
         except (HarnessError, native_plugins.PluginError, OSError, ValueError,
                 subprocess.TimeoutExpired) as error:
