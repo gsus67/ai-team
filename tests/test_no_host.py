@@ -48,6 +48,34 @@ class NoHostCli(unittest.TestCase):
                 code, reply = self.run_cli(*args)
                 self.assertEqual((code, reply['ok']), (1, False))
                 self.assertTrue(reply['error'])
+                self.assertNotIn('Errno', reply['error'])
+
+    def test_each_failure_names_its_expected_cause(self):
+        for args, expected in ((('memory-doctor',), 'Enable or check the ECC runtime'),
+                               (('memory-backup',), 'backup destination is not configured'),
+                               (('memory-export',), 'backup destination is not configured'),
+                               (('launch-default',), 'Choose a default agent'),
+                               (('launch', 'claude'), 'profile is not selected')):
+            with self.subTest(args=args):
+                self.assertIn(expected, self.run_cli(*args)[1]['error'])
+
+    def test_memory_configure_without_a_host_succeeds(self):
+        destination = self.root / 'dest'; destination.mkdir()
+        code, reply = self.run_cli('memory-configure', str(destination), '--hours', '6', '--keep', '3')
+        self.assertEqual((code, reply['ok']), (0, True), reply)
+
+    def test_daily_schedule_without_systemctl_fails_clearly_and_changes_nothing(self):
+        destination = self.root / 'dest'; destination.mkdir()
+        self.assertTrue(self.run_cli('memory-configure', str(destination), '--hours', '6', '--keep', '3')[1]['ok'])
+        settings = self.root / 'config/omarchy-ai-team/settings.json'
+        before = settings.read_bytes()
+        code, reply = self.run_cli('memory-schedule', 'true')
+        self.assertEqual((code, reply['ok']), (1, False))
+        self.assertIn('systemd', reply['error'])
+        self.assertIn('manual backups remain available', reply['error'])
+        self.assertNotIn('Errno', reply['error'])
+        self.assertEqual(settings.read_bytes(), before)
+        self.assertFalse((self.root / 'config/systemd').exists())
 
     def test_memory_diagnose_is_a_clear_report_not_a_crash(self):
         code, reply = self.run_cli('memory-diagnose', 'claude')
@@ -75,6 +103,30 @@ class XdgPaths(unittest.TestCase):
         with patch.dict(os.environ, env):
             self.assertEqual(price_table.path(), self.root / 'cfg/omarchy/agents/prices.json')
             self.assertEqual(ai_team_usage.prices_path(), self.root / 'cfg/omarchy/agents/prices.json')
+
+    def prices_file(self, base, price):
+        file = self.root / base / 'omarchy/agents/prices.json'
+        file.parent.mkdir(parents=True)
+        file.write_text(json.dumps({'m': {'input': price}}))
+        return file
+
+    def test_price_file_falls_back_to_the_legacy_location_read_only(self):
+        legacy = self.prices_file('home/.config', 1.5)
+        before = legacy.read_bytes()
+        env = {'HOME': str(self.root / 'home'), 'XDG_CONFIG_HOME': str(self.root / 'cfg')}
+        with patch.dict(os.environ, env):
+            self.assertEqual(price_table.path(), self.root / 'cfg/omarchy/agents/prices.json')
+            self.assertEqual(price_table._load()['m']['input'], 1.5)
+            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path())['m']['input'], 1.5)
+        self.assertFalse((self.root / 'cfg').exists())
+        self.assertEqual(legacy.read_bytes(), before)
+
+    def test_price_file_in_xdg_wins_over_the_legacy_one(self):
+        self.prices_file('home/.config', 1.5); self.prices_file('cfg', 2.5)
+        env = {'HOME': str(self.root / 'home'), 'XDG_CONFIG_HOME': str(self.root / 'cfg')}
+        with patch.dict(os.environ, env):
+            self.assertEqual(price_table._load()['m']['input'], 2.5)
+            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path())['m']['input'], 2.5)
 
     def test_price_file_keeps_the_current_default_without_xdg(self):
         with patch.dict(os.environ, {'HOME': str(self.root / 'home')}):
