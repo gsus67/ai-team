@@ -88,13 +88,13 @@ Treated as a Linux host with web + CLI. **Not verified:** it has not been tested
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
 - AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`.
 
-## Supported platforms
+## Platforms
 
 | Platform | Interface | Status |
 | --- | --- | --- |
 | Fedora + SwayShell | Native QML panel (main) + CLI + web | Not verified here |
 | Arch + Omarchy | Native QML panel + CLI + web | Compatible |
-| Fedora / Debian / Ubuntu | Web + CLI | `make check-core` in CI |
+| Fedora / Debian / Ubuntu | Web + CLI | `make check-core` in CI (skipped while the repository is private; no green run recorded yet) |
 | Windows 11 + WSL2 | Web + CLI | Not verified |
 
 ## Limits

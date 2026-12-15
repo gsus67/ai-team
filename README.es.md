@@ -94,7 +94,7 @@ Se trata como un host Linux con web + CLI. **No verificado:** no se ha probado e
 | --- | --- | --- |
 | Fedora + SwayShell | Panel QML nativo (principal) + CLI + web | No verificado aquí |
 | Arch + Omarchy | Panel QML nativo + CLI + web | Compatible |
-| Fedora / Debian / Ubuntu | Web + CLI | `make check-core` en CI |
+| Fedora / Debian / Ubuntu | Web + CLI | `make check-core` en CI (se omite mientras el repositorio sea privado; aún no consta ejecución en verde) |
 | Windows 11 + WSL2 | Web + CLI | No verificado |
 
 ## Límites
