@@ -39,11 +39,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Fedora 42
-            image: fedora:42
+          - name: Fedora 44
+            image: fedora:44
             install: dnf -y install make git python3 nodejs
-          - name: Debian 12
-            image: debian:12
+          - name: Debian 13
+            image: debian:13
             install: apt-get update && apt-get install -y --no-install-recommends make git python3 nodejs ca-certificates
     steps:
       - name: Dependencies
@@ -51,6 +51,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Git safe.directory
+        # El contenedor corre como root en un workspace de otro UID: sin esto git rechaza el repo.
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
       - name: make check-core
         env:
           HOME: /tmp/ai-team-ci/home
@@ -93,8 +96,8 @@ jobs:
         # TODO: fijar por digest (image@sha256:...) cuando se pueda obtener con red.
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact --no-banner
       - name: ruff check --select S
-        # S105/S110/S310/S603/S606/S607: argv fijos sin shell, URL https fijas y constantes públicas, ya revisados.
+        # S603/S607: argv fijos sin shell, ya revisados; el resto va con `# noqa` motivado en cada línea.
         run: |
           python3 -m venv "$RUNNER_TEMP/ruff"
           "$RUNNER_TEMP/ruff/bin/pip" install --quiet ruff==0.17.7
-          "$RUNNER_TEMP/ruff/bin/ruff" check --select S --ignore S105,S110,S310,S603,S606,S607 backend tools tests/state_confinement.py
+          "$RUNNER_TEMP/ruff/bin/ruff" check --select S --ignore S603,S607 backend tools tests/state_confinement.py
