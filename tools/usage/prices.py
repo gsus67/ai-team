@@ -50,10 +50,18 @@ def _valid_price(value):
                              and math.isfinite(value) and value >= 0)
 
 
+def legacy_path():
+    """The file used before the location followed XDG_CONFIG_HOME: a read-only fallback."""
+    return Path.home() / '.config/omarchy/agents/prices.json'
+
+
 def load_prices(path, create=True):
     """Defaults merged with the user's file; the file is created if missing (unless ``create`` is off), never rewritten if broken."""
     path = Path(path)
     defaults = copy.deepcopy(DEFAULT_PRICES)
+    legacy = legacy_path()
+    if not path.exists() and legacy != path and legacy.is_file():
+        path, create = legacy, False  # the old location is only read: no migration, no deletion
     if not path.exists():
         if create:
             _write_private(path, defaults)
