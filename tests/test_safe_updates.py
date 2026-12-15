@@ -135,7 +135,29 @@ class SafeUpdatesTests(unittest.TestCase):
         with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
             with self.assertRaises(updates.UpdateError) as caught:updates.memory_update()
         self.assertIn('previous-runtime', str(caught.exception))
+        self.assertIn('synthetic', str(caught.exception))
         self.assertTrue(any((shared_memory.data_root() / 'recovery').glob('ecc-*/previous-runtime/node_modules')))
+
+    def test_failure_while_moving_the_current_runtime_aside_restores_it(self):
+        before = shared_memory.inspect_runtime()['digest']
+        real_rename = os.rename
+        def rename(source, target):
+            real_rename(source, target)
+            if Path(target).name == 'previous-runtime':raise OSError('synthetic after move')
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(OSError):updates.memory_update()
+        self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
+
+    def test_failure_before_anything_moved_leaves_the_runtime_untouched(self):
+        before = shared_memory.inspect_runtime()['digest']
+        real_rename = os.rename
+        def rename(source, target):
+            if Path(target).name == 'previous-runtime':raise OSError('synthetic no move')
+            return real_rename(source, target)
+        with patch.object(updates.subprocess, 'run', side_effect=self.npm), patch.object(updates.os, 'rename', side_effect=rename):
+            with self.assertRaises(OSError) as caught:updates.memory_update()
+        self.assertIn('synthetic no move', str(caught.exception))
+        self.assertEqual(shared_memory.inspect_runtime()['digest'], before)
 
     def test_foreign_path_extra_files_bad_origin_and_active_clients_never_invoke_npm(self):
         for change in ('origin', 'extra', 'active', 'foreign'):

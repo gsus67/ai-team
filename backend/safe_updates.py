@@ -68,6 +68,8 @@ def sync_folders(*paths):
 def restore_runtime(prefix, previous, rejected):
     """Put the previous runtime back at `prefix`; if that is impossible say where it is kept."""
     try:
+        if not previous.exists():
+            return  # the original was never moved aside: nothing to put back
         if prefix.exists():
             try:
                 os.rename(prefix, rejected)
@@ -75,7 +77,7 @@ def restore_runtime(prefix, previous, rejected):
                 shutil.rmtree(prefix)  # the rejected candidate was staged by this update and is disposable
         os.rename(previous, prefix)
     except OSError as error:
-        raise UpdateError(tr('No se pudo restaurar la instalación anterior de ECC; sigue en {ruta}.', ruta=str(previous))) from error
+        raise UpdateError(tr('No se pudo restaurar la instalación anterior de ECC; sigue en {ruta}. Causa: {causa}', ruta=str(previous), causa=error)) from error
 
 
 def memory_update():
@@ -129,8 +131,8 @@ def memory_update():
             if shared_memory.inspect_runtime()['digest'] != current['digest'] or memory_archive.collect(store) != files:
                 raise UpdateError(tr('La instalación o memoria cambió durante la preparación; reintenta.'))
             previous = folder / 'previous-runtime'
-            os.rename(prefix, previous)
             try:
+                os.rename(prefix, previous)
                 os.rename(staged, prefix)
                 installed = shared_memory.inspect_runtime()
                 if installed['digest'] != candidate['digest'] or installed['version'] != target:
