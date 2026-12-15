@@ -36,6 +36,19 @@ python3 tools/swayshell_module.py build --out /tmp/ai-team
 swayshellctl module install /tmp/ai-team --enable --yes
 ```
 
+## Standalone install (no desktop)
+
+On Fedora, Debian, Ubuntu or WSL2 you need no Omarchy or Swayshell: clone the repository and use the CLI and the local web UI. Requires Python 3 (Node and mise only when you enable memory).
+
+```sh
+git clone https://github.com/gsus67/omarchy-ai-team.git
+cd omarchy-ai-team
+bin/ai-team setup        # terminal wizard, see below
+bin/ai-team web open     # local web UI, see below
+```
+
+Optional: link `bin/ai-team` into a directory of your `PATH`. Without Omarchy or Swayshell the panel and "open terminal" are unavailable; the CLI, memory, backups and the web UI keep working. `make check-core` runs the validator (skipped without `omarchy`) and the tests, with no QML lint or Wayland smoke.
+
 ## Terminal setup (no panel)
 
 On Linux without a supported desktop bar, configure AI Team from the terminal without adding another agent or service:
@@ -65,6 +78,32 @@ bin/ai-team web stop      # revokes every session; no process is left
 ```
 
 Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST. Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It does not open terminals, sign in accounts, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
+
+## Windows 11 + WSL2 (not verified)
+
+Treated as a Linux host with web + CLI. **Not verified:** it has not been tested on a real WSL2 installation, and `status` always reports `verified: false` there. `status` only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
+
+- `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise it prints the address (Windows reaches the WSL loopback through localhost forwarding).
+- Keep `HOME` and the XDG directories in the Linux file system, not under `/mnt/c`.
+- Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
+- AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`.
+
+## Platforms
+
+| Platform | Interface | Status |
+| --- | --- | --- |
+| Fedora + SwayShell | Native QML panel (main) + CLI + web | Not verified here |
+| Arch + Omarchy | Native QML panel + CLI + web | Compatible |
+| Fedora / Debian / Ubuntu | Web + CLI | `make check-core` in CI (skipped while the repository is private; no green run recorded yet) |
+| Windows 11 + WSL2 | Web + CLI | Not verified |
+
+## Limits
+
+- No orchestrator, router or memory of its own: agents keep their own permissions, models and logins.
+- The web UI is local only (`127.0.0.1`), off by default and closes after 30 minutes without use; it takes no free paths, opens no terminals and signs in no accounts.
+- Pi has no system sandbox or per-tool approval; AI Team does not simulate them.
+- CI covers the core only; qmllint and the Wayland smoke test run locally.
+- Changes apply to new sessions, never to open ones. See [SECURITY.md](SECURITY.md).
 
 ## Use
 

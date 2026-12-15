@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import harness
 import native_launcher
+from node_typescript import requires_node_typescript
 
 
 class ContextSettingsTests(unittest.TestCase):
@@ -35,6 +36,7 @@ class ContextSettingsTests(unittest.TestCase):
         self.assertEqual(args[3], context_state.instructions(capsule))
         self.assertEqual(capsule['policy']['compact_at_tokens'], 150000)
 
+    @requires_node_typescript
     def test_pi_extension_enforces_threshold_floor_and_unknown_usage(self):
         import subprocess
         extension = Path(__file__).resolve().parents[1] / 'extensions/pi-context-policy.ts'
@@ -63,6 +65,7 @@ console.log(JSON.stringify({calls, messages, low, enough: enough ?? null}));
         self.assertIsNone(value['enough'])
         self.assertTrue(any('desconocidos' in message for message in value['messages']))
 
+    @requires_node_typescript
     def test_pi_precompact_failure_is_reported_without_cancelling(self):
         import subprocess
         import tempfile
@@ -85,6 +88,7 @@ console.log(JSON.stringify({result: result ?? null, messages}));
         self.assertIsNone(value['result'])
         self.assertIn('failed', value['messages'][0])
 
+    @requires_node_typescript
     def test_pi_precompact_slow_child_does_not_block_event_loop(self):
         import shutil
         import subprocess

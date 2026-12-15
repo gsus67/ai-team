@@ -8,6 +8,7 @@ el proceso se cierra tras 30 min sin uso o al parar. Sin frameworks, CDN ni tele
 
 import i18n
 from i18n import tr
+import wsl_host
 
 import argparse
 import contextlib
@@ -21,7 +22,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
 import signal
 import socket
 import subprocess
@@ -454,11 +454,32 @@ class Server(ThreadingHTTPServer):
 
     @staticmethod
     def _group_alive(pgid):
+        """¿Queda algún miembro vivo en el grupo? Los zombis no cuentan: en un contenedor el PID 1 puede no recogerlos."""
         try:
             os.killpg(pgid, 0)
         except (ProcessLookupError, PermissionError):
             return False
-        return True
+        try:
+            entries = os.listdir('/proc')
+        except OSError:
+            return True  # sin /proc no se puede distinguir: se mantiene la comprobación por señal
+        if str(os.getpid()) not in entries:
+            return True  # /proc vacío o de otro espacio de nombres (chroot sin montar): no se puede comprobar
+        target = str(pgid).encode()
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                stat = Path(f'/proc/{entry}/stat').read_bytes()  # el nombre del proceso son bytes crudos, no UTF-8
+            except (OSError, ValueError):
+                continue  # terminó mientras se recorría
+            fields = stat.rpartition(b')')[2].split()  # tras el nombre: estado, ppid, pgrp, ..., num_threads (17)
+            if len(fields) < 18 or fields[2] != target:
+                continue
+            # un líder zombi con otros hilos vivos (terminó su hilo principal) sigue ejecutando código
+            if fields[0] != b'Z' or fields[17] not in (b'0', b'1'):
+                return True
+        return False
 
     @staticmethod
     def _terminate(child):
@@ -910,10 +931,10 @@ def url(port):
 
 
 def open_browser(address):
-    opener = shutil.which('xdg-open')
-    if not opener:
+    command = wsl_host.browser_command(address, wsl=wsl_host.detect()['wsl'])
+    if not command:
         return False
-    subprocess.Popen([opener, address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return True
 
@@ -945,7 +966,7 @@ def main(argv=None, *, out=None):
             info, code = start()
             _announce(info, code, out)
             if args.command == 'open' and not open_browser(url(info['port'])):
-                print(tr('No hay xdg-open: abre la dirección en tu navegador.'), file=out)
+                print(tr('No hay navegador que abrir desde aquí: abre la dirección en tu navegador.'), file=out)
             return 0
         if args.command == 'stop':
             print(tr('Servidor web parado; las sesiones quedaron revocadas.') if stop() else tr('El servidor web no estaba en marcha.'), file=out)
