@@ -247,8 +247,10 @@ def unuse(name, versions=()):
         if result.returncode:raise CatalogError(tr('mise no completó la desinstalación de {name}@{version}; comprueba antes de reintentar.', name=name, version=version))
 
 
-def snapshot(config, scope='default', bridge_verified=False):
-    value=validate(config);inventory,_=native_tools.mise_inventory();rows=[]
+def snapshot(config, scope='default', bridge_verified=False, inventory=None):
+    value=validate(config);rows=[]
+    if inventory is None:
+        inventory,_=native_tools.mise_inventory()
     for key, data in CATALOG.items():
         error=''
         try:

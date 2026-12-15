@@ -86,9 +86,14 @@ def saved_patterns():
             if not names:
                 continue
             chunks = re.split(r'\{[A-Za-z_][A-Za-z_0-9]*\}', template)
-            pattern = '(.*?)'.join(re.escape(chunk) for chunk in chunks)
-            patterns.append((re.compile(pattern, re.DOTALL), source, names))
+            patterns.append((tuple(chunks), source, names))
     return sorted(patterns, key=lambda row: len(re.sub(r'\{[^}]+\}', '', row[1])), reverse=True)
+
+
+@lru_cache(maxsize=None)
+def _compiled(chunks):
+    # Compiled on demand: most messages match no template, and compiling all of them dominated `status`.
+    return re.compile('(.*?)'.join(re.escape(chunk) for chunk in chunks), re.DOTALL)
 
 
 def saved_message(value, language):
@@ -101,8 +106,11 @@ def saved_message(value, language):
     source = next((key for key, translated in translations.items() if value == translated), None)
     if source is not None:
         return lookup(source, language)
-    for pattern, source, names in saved_patterns():
-        match = pattern.fullmatch(value)
+    for chunks, source, names in saved_patterns():
+        # fullmatch needs every literal chunk, so check them cheaply before compiling the regex.
+        if not (value.startswith(chunks[0]) and value.endswith(chunks[-1]) and all(chunk in value for chunk in chunks)):
+            continue
+        match = _compiled(chunks).fullmatch(value)
         if match:
             values = dict(zip(names, match.groups()))
             # This field is an internal role label. Model names, paths and names remain raw.

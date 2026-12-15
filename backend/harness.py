@@ -871,10 +871,13 @@ def _status(config=None, *, include_usage=True):
     agents = []
     for key, name in AGENTS.items():
         tool = agent_tool(key, inventory)
+        # Only a missing profile directory changes `installation`; otherwise it already says whether the CLI exists.
+        cli_installed = (tool['installation'] == 'installed' if tool['installation'] != 'missing-profile'
+                         else detect_tool(CLI_NAME.get(key, key), inventory)['installation'] == 'installed')
         agents.append({"id": key, "name": name, **tool,
                        "manager": "external" if key == 'antigravity' else
                        "mise" if agent_runtime.managed(CLI_NAME.get(key, key), tool, inventory) else "external" if tool['installation'] == 'installed' else "mise",
-                       "cliInstalled": detect_tool(CLI_NAME.get(key, key), inventory)['installation'] == 'installed',
+                       "cliInstalled": cli_installed,
                        "enabled": config.get("agents", {}).get(key, False), "integration": "pending"})
     components = [component_status(key, config, agents) for key in MANAGED]
     models_missing = bool(config.get('team', {}).get('enabled') and not team_state(config)['roles'])
@@ -922,7 +925,7 @@ def _status(config=None, *, include_usage=True):
                    "checks": provider_checks, "model": config.get("piManagedModel",{}).get("model", ""),
                    "catalog": catalog, "nousCatalog": config.get("piNousCatalog",{}), "quota": nous_quota.settings(config),
                    "quotaConnection": nous_quota.connection(config_path()) if native_pi.provider_settings(config)["nous"] else {"connected":False,"detail":tr('Desactivado; datos conservados.')}},
-            "localTools": {"groups": {key: list(tools) for key, tools in local_catalog.GROUPS.items()}, "settings": local_catalog.validate(config), "rows": local_catalog.snapshot(config, bridge_verified=local_verified),
+            "localTools": {"groups": {key: list(tools) for key, tools in local_catalog.GROUPS.items()}, "settings": local_catalog.validate(config), "rows": local_catalog.snapshot(config, bridge_verified=local_verified, inventory=inventory),
                            "enabled": local_component["enabled"], "bridgeVerified": local_verified,
                            "connectedCount": local_component["connectedCount"],
                            "projectOptions": project_options}}
