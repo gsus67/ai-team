@@ -2,7 +2,6 @@
 
 Nunca declara la compatibilidad: `verified` es siempre falso hasta una prueba real.
 """
-import i18n
 from i18n import tr
 
 from collections.abc import Callable, Iterable, Mapping
