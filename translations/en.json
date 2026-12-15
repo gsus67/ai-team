@@ -374,6 +374,7 @@
   "La consulta de Pi solo admite metadatos, sin prompt.": "The Pi query only accepts metadata, without a prompt.",
   "La copia del destino no coincide con el respaldo verificado.": "The destination copy does not match the verified backup.",
   "La copia está verificada; la retención quedó pendiente.": "The backup is verified; retention is still pending.",
+  "La copia está verificada; no se pudieron borrar algunas copias anteriores.": "The backup is verified; some older copies could not be deleted.",
   "La copia no coincide con el contenido verificado.": "The copy does not match the verified content.",
   "La declaración Nous no coincide con el endpoint/modelo gratuito comprobado; se conserva sin enviar datos.": "The Nous declaration does not match the verified free endpoint/model; it is preserved without sending data.",
   "La extensión de cuota está modificada o es ajena; se conserva.": "The quota extension is modified or unmanaged; it is preserved.",
