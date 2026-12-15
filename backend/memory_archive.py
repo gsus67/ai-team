@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import zipfile
+import zlib
 
 import native_plugins
 
@@ -236,7 +237,7 @@ def load(archive, runtime, include_manifest=False):
             if (not isinstance(manifest,dict) or manifest.get('format')!=FORMAT
                     or manifest.get('files')!={name:digest(data) for name,data in files.items()} or not files):
                 raise ArchiveError(tr('Los hashes o el formato del respaldo no coinciden.'))
-    except (zipfile.BadZipFile,ValueError,KeyError,RuntimeError,EOFError) as error:
+    except (zipfile.BadZipFile,zipfile.LargeZipFile,zlib.error,NotImplementedError,ValueError,KeyError,RuntimeError,EOFError) as error:
         raise ArchiveError(tr('No se pudo verificar el respaldo; no se restauró nada.')) from error
     validate_documents(files,runtime)
     return (files,digest(raw),manifest) if include_manifest else (files,digest(raw))
