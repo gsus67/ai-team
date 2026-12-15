@@ -12,10 +12,10 @@ by Pi itself.
 
 ## Threat model and boundaries
 
-AI Team is a local configurator, not a service. It assumes a single trusted user on their own machine; it defends against other local processes and web pages, not against a compromised account or root.
+AI Team is a local configurator, not a service. It assumes a single trusted user on their own machine; it defends against web pages and, within the limits listed under residual risks, other local users; it does not defend against a compromised account, root or hostile processes running as your user.
 
 - **Trusted:** your OS user, the agent CLIs you select (with their own permissions and sandboxes) and the official installers AI Team calls.
-- **Untrusted:** web pages and other local users or processes that can reach loopback, text from third parties (memory, agent output, downloaded files), and network responses.
+- **Untrusted:** web pages and other local users or processes that can reach loopback (see residual risks), text from third parties (memory, agent output, downloaded files), and network responses.
 - **Boundaries:** AI Team writes only its own settings and the connections it manages, never real agent profiles without an explicit action; secrets stay in each CLI's store or the keyring and never in logs, QML or backups by default; no `sudo`, no firewall or `.wslconfig` changes; updates install only components you enabled.
 
 ## Local web UI
@@ -24,10 +24,16 @@ AI Team is a local configurator, not a service. It assumes a single trusted user
 
 - **Loopback only:** binds `127.0.0.1` on a free port; never `0.0.0.0`.
 - **Authentication:** a single-use access code (5 attempts, 10 minutes) passed through the child's stdin, never argv, URLs or logs; then a random in-memory session in an `HttpOnly; SameSite=Strict` cookie.
-- **CSRF:** every POST carries a per-session token.
+- **CSRF:** every POST made with a session carries a per-session token. `/api/login` is the exception: there is no session yet, so it requires a valid Host, a valid Origin and the single-use access code instead.
 - **Host and Origin:** checked against an exact list (defends against DNS rebinding and cross-site requests); no CORS.
 - **CSP:** strict, no inline code, no CDN, no telemetry.
 - **Actions:** a closed table of actions mapped to `harness.py` subcommands; no free paths, no terminals, no account sign-in; restore needs the preview token and explicit confirmation.
+
+### Residual risks
+
+- **Cookies are not isolated by port.** Browsers scope cookies by host, not port, so another server open in the same browser on `127.0.0.1` (or `localhost`, whichever hostname you used) would receive the session cookie. Mitigations: `SameSite=Strict`, a session that expires after 30 minutes of inactivity and the closed table of actions. This is a residual risk, not full protection against other local processes or servers.
+- **CI images use tags, not digests.** The container images in `.github/workflows/ci.yml` are pinned by tag, so a retagged image would be picked up on the next run.
+- **`ruff` is installed without `--require-hashes`.** Its integrity is not checked beyond what the package index provides.
 
 On WSL2 the Windows browser reaches the loopback through localhost forwarding; `status` reports WSL2 as **not verified** until it is tested on a real installation.
 
