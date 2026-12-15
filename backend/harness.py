@@ -118,12 +118,22 @@ def after_update_lock(timeout=20.0, interval=0.25):
         os.close(descriptor)
 
 
-CONFIG_LOCK_TIMEOUT = 60.0
+CONFIG_LOCK_TIMEOUT = 300.0
 _config_lock_state = threading.local()
 
 
+def _lock_holder(path):
+    """Name of the command that wrote itself into the lock file, or '' (best effort, shown only in errors)."""
+    try:
+        with open(path, 'rb') as handle:
+            text = handle.read(64).decode('ascii', 'ignore')
+    except OSError:
+        return ''
+    return text.strip() if text.strip().replace('-', '').isalnum() else ''
+
+
 @contextlib.contextmanager
-def config_lock(timeout=None, interval=0.1):
+def config_lock(timeout=None, interval=0.1, owner=None):
     """Serialise read-modify-write cycles of settings.json between processes (flock; reentrant per thread)."""
     if getattr(_config_lock_state, 'depth', 0):
         _config_lock_state.depth += 1
@@ -143,8 +153,17 @@ def config_lock(timeout=None, interval=0.1):
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
+                    holder = _lock_holder(path)
+                    if holder:
+                        raise HarnessError(tr('Otra operación de AI Team ({comando}) está modificando la configuración; inténtalo de nuevo en unos segundos.', comando=holder)) from None
                     raise HarnessError(tr('Otra operación de AI Team está modificando la configuración; inténtalo de nuevo en unos segundos.')) from None
                 time.sleep(interval)
+        try:  # who holds it, for the message of whoever times out waiting
+            os.ftruncate(descriptor, 0)
+            if owner:
+                os.write(descriptor, owner.encode('ascii', 'ignore')[:64])
+        except OSError:
+            pass
         _config_lock_state.depth = 1
         try:
             yield
@@ -994,6 +1013,13 @@ def uninstall_tool(config: dict, key: str) -> None:
     save_config(config)
 
 
+# Commands that never write settings.json: they do not wait for (nor delay) the others.
+NO_CONFIG_WRITE = frozenset({'status', 'launch', 'launch-default', 'memory-backup', 'memory-export', 'memory-doctor',
+                             'memory-preview', 'memory-restore', 'authenticate-profile'})
+# Long inference/network work runs unlocked; only the final load → modify → save is locked.
+RESULT_ONLY_COMMANDS = ('ai-check', 'price-autofill')
+
+
 def main(argv=None):
     prepare_environment(detect(), os.environ, Path.home())
     try:
@@ -1176,8 +1202,12 @@ def _main(argv=None):
                 report = shared_memory.diagnose(base, args.agent)
             print(json.dumps(report, ensure_ascii=False))
             return 0 if report['usable']['ok'] else 1
-        if args.command != 'status':
-            command_lock.enter_context(config_lock())  # one read-modify-write of settings.json at a time
+        updating = True
+        if args.command in ('after-update', 'reconcile-selected'):
+            # Always before config_lock, so two bars never wait for each other in opposite order.
+            updating = command_lock.enter_context(after_update_lock())
+        if updating and args.command not in NO_CONFIG_WRITE and args.command not in RESULT_ONLY_COMMANDS:
+            command_lock.enter_context(config_lock(owner=args.command))  # one read-modify-write of settings.json at a time
         config = load_config()
         message = ""
         if args.command == 'set-language':
@@ -1203,41 +1233,44 @@ def _main(argv=None):
                 raise HarnessError(str(error)) from None
             message = tr('Precio guardado.')
         elif args.command == 'price-autofill':
-            outcome = price_autofill.run(config, status(config, include_usage=False))
-            config['priceAutofill'] = outcome
-            save_config(config)
+            outcome = price_autofill.run(config, status(config, include_usage=False))  # network: no lock
+            with config_lock(owner=args.command):
+                config = load_config()
+                config['priceAutofill'] = outcome
+                save_config(config)
             if outcome['error']:
                 raise HarnessError(outcome['error'])
             message = tr('Precios rellenados: {cantidad}.', cantidad=len(outcome['filled']))
         elif args.command == 'ai-check':
-            config['aiCheck'] = ai_check.run(config, status(config, include_usage=False))
-            save_config(config)
+            outcome = ai_check.run(config, status(config, include_usage=False))  # inference: no lock
+            with config_lock(owner=args.command):
+                config = load_config()
+                config['aiCheck'] = outcome
+                save_config(config)
             message = tr('Comprobación con IA terminada. Consulta los resultados por agente.')
         elif args.command == 'after-update':
             # One bar per monitor runs this at once: only the first may update and restart the shell.
-            with after_update_lock() as locked:
-                if not locked:
-                    # Another bar is still updating: leave quietly instead of blocking the shell.
-                    message = tr('Otra actualización sigue en curso; se omite este paso.')
-                else:
-                    config = load_config()
-                    version = plugin_version()
-                    if config.get('pluginVersion') != version or team_agent_changed(config, status(config, include_usage=False)['agents']):
-                        errors = []
-                        try:
-                            errors = refresh_connections(config)
-                            if native_pi.provider_settings(config)['nous']:
-                                try:
-                                    nous_quota.configure(config_path(), True)
-                                except (native_plugins.PluginError, OSError, ValueError) as error:
-                                    errors.append(str(error))
-                        finally:
-                            # Saved even if a refresh fails, so the shell is not restarted in a loop.
-                            # Not on first install: nothing old is loaded yet.
-                            if config.get('pluginVersion') not in (None, version): operation = {'shellRestart': True}
-                            config['pluginVersion'] = version
-                            save_config(config)
-                        message = '; '.join(errors) if errors else tr('Reconectado tras actualizar a {version}', version=version)
+            if not updating:
+                # Another bar is still updating: leave quietly instead of blocking the shell.
+                message = tr('Otra actualización sigue en curso; se omite este paso.')
+            else:
+                version = plugin_version()
+                if config.get('pluginVersion') != version or team_agent_changed(config, status(config, include_usage=False)['agents']):
+                    errors = []
+                    try:
+                        errors = refresh_connections(config)
+                        if native_pi.provider_settings(config)['nous']:
+                            try:
+                                nous_quota.configure(config_path(), True)
+                            except (native_plugins.PluginError, OSError, ValueError) as error:
+                                errors.append(str(error))
+                    finally:
+                        # Saved even if a refresh fails, so the shell is not restarted in a loop.
+                        # Not on first install: nothing old is loaded yet.
+                        if config.get('pluginVersion') not in (None, version): operation = {'shellRestart': True}
+                        config['pluginVersion'] = version
+                        save_config(config)
+                    message = '; '.join(errors) if errors else tr('Reconectado tras actualizar a {version}', version=version)
         elif args.command in ('pi-provider','pi-provider-check','pi-model','pi-auth','pi-nous-refresh','pi-nous-quota','pi-provider-probe','pi-nous-resume'):
             if not config.get('agents',{}).get('pi'):
                 raise HarnessError(tr('Selecciona Pi en Modelos y agentes antes de configurar sus proveedores.'))
@@ -1452,11 +1485,9 @@ def _main(argv=None):
             select_agents(config, wanted)
             message = tr('Agentes guardados. Abre sesiones nuevas.')
         elif args.command == 'reconcile-selected':
-            with after_update_lock() as locked:
-                if not locked:
-                    raise HarnessError(tr('Otra actualización sigue en curso; reintenta cuando termine.'))
-                config = load_config()
-                report = reconcile_selected(config)
+            if not updating:
+                raise HarnessError(tr('Otra actualización sigue en curso; reintenta cuando termine.'))
+            report = reconcile_selected(config)
             if report['errors']:
                 raise HarnessError('; '.join(tr('{perfil} · {componente}: {error}', perfil=AGENTS[row['agent']],
                                                 componente=MANAGED[row['component']][0], error=row['detail'])

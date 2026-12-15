@@ -1,10 +1,13 @@
 import contextlib
 import fcntl
 import io
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -89,6 +92,123 @@ class ConfigLockTests(unittest.TestCase):
             harness.save_config(harness.load_config())
             harness.save_config(harness.load_config())
         self.assertTrue(harness.config_path().exists())
+
+    def hold(self, name):
+        path = Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team' / name
+        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        descriptor = os.open(path, os.O_CREAT | os.O_WRONLY, 0o600)
+        self.addCleanup(os.close, descriptor)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+
+    def test_read_only_commands_do_not_wait_for_the_lock(self):
+        import harness
+        self.hold('settings.lock')
+        for argv, target in ((['launch', 'codex'], 'launch_agent'), (['memory-backup'], None)):
+            with self.subTest(argv=argv), patch.object(harness, 'CONFIG_LOCK_TIMEOUT', 0.3), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                started = time.monotonic()
+                if target:
+                    with patch.object(harness, target):
+                        code = harness.main(argv)
+                else:
+                    with patch.object(harness.memory_backups, 'run', return_value={'skipped': True}):
+                        code = harness.main(argv)
+                self.assertEqual(code, 0)
+                self.assertLess(time.monotonic() - started, 0.25)
+
+    def test_long_computation_runs_without_the_lock_and_keeps_concurrent_changes(self):
+        import harness
+        lock = harness.config_path().with_name('settings.lock')
+        for command, module, saved in (('ai-check', harness.ai_check, 'aiCheck'), ('price-autofill', harness.price_autofill, 'priceAutofill')):
+            with self.subTest(command=command):
+                seen = {}
+
+                def run(config, snapshot):
+                    seen['held'] = lock.exists() and lock_is_held_elsewhere(lock)
+                    with patch.object(harness, 'launch_agent'), contextlib.redirect_stdout(io.StringIO()):
+                        seen['launch'] = harness.main(['launch', 'codex'])  # must not wait for this command
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        seen['other'] = harness.main(['set-default-agent', 'none'])
+                        harness.main(['set-language', 'en'])
+                    return {'error': '', 'filled': [], 'checkedAt': 'x'}
+
+                with patch.object(module, 'run', run), patch.object(harness, 'CONFIG_LOCK_TIMEOUT', 0.5), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(harness.main([command]), 0)
+                self.assertEqual((seen['held'], seen['launch'], seen['other']), (False, 0, 0))
+                config = harness.load_config()
+                self.assertEqual(config['language'], 'en')
+                self.assertEqual(config[saved]['checkedAt'], 'x')
+                self.assertFalse(lock_is_held_elsewhere(lock))
+
+    def test_two_processes_with_different_keys_keep_both(self):
+        import harness
+        script = str(ROOT / 'backend' / 'harness.py')
+        env = {**os.environ, 'PATH': os.defpath}
+        for round_ in range(3):
+            language = ('en', 'es', 'en')[round_]
+            default = ''
+            processes = [subprocess.Popen([sys.executable, '-B', script, *argv], env=env,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                         for argv in (['set-language', language], ['set-default-agent', 'none'])]
+            self.assertEqual([process.wait(timeout=60) for process in processes], [0, 0])
+            config = json.loads(harness.config_path().read_text())
+            self.assertEqual((config['language'], config['defaultAgent']), (language, default))
+
+    def test_lock_is_released_after_a_failing_command(self):
+        import harness
+        lock = harness.config_path().with_name('settings.lock')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(harness.main(['set-default-agent', 'codex']), 1)  # profile not selected
+        self.assertFalse(lock_is_held_elsewhere(lock))
+
+    def test_default_wait_is_300_seconds_and_error_names_the_holder(self):
+        import harness
+        self.assertEqual(harness.CONFIG_LOCK_TIMEOUT, 300.0)
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import harness\n"
+                "with harness.config_lock(owner='ai-check'):\n    print('ready', flush=True); time.sleep(30)")
+        holder = subprocess.Popen([sys.executable, '-B', '-c', code, str(ROOT / 'backend')], env=dict(os.environ),
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline().strip(), 'ready')
+        output = io.StringIO()
+        with patch.object(harness, 'CONFIG_LOCK_TIMEOUT', 0.3), contextlib.redirect_stdout(output):
+            self.assertEqual(harness.main(['set-language', 'es']), 1)
+        self.assertIn('ai-check', json.loads(output.getvalue())['error'])
+
+    def test_after_update_and_reconcile_take_their_lock_before_the_config_lock(self):
+        import harness
+        lock = harness.config_path().with_name('settings.lock')
+        real = harness.after_update_lock
+        for command in ('after-update', 'reconcile-selected'):
+            with self.subTest(command=command):
+                seen = []
+
+                def ordered(*args, **kwargs):
+                    seen.append(lock.exists() and lock_is_held_elsewhere(lock))
+                    return real(*args, **kwargs)
+
+                with patch.object(harness, 'after_update_lock', ordered), \
+                        patch.object(harness, 'reconcile_selected', return_value={'errors': [], 'repaired': []}), \
+                        patch.object(harness, 'refresh_connections', return_value=[]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    harness.main([command])
+                self.assertEqual(seen, [False])
+
+    def test_after_update_stays_silent_when_other_bars_run_or_a_long_command_holds_the_lock(self):
+        import harness
+        self.hold('after-update.lock')
+        self.hold('settings.lock')
+        real = harness.after_update_lock
+        output = io.StringIO()
+        started = time.monotonic()
+        with patch.object(harness, 'after_update_lock', lambda: real(timeout=0.2, interval=0.05)), \
+                patch.object(harness, 'CONFIG_LOCK_TIMEOUT', 2), contextlib.redirect_stdout(output):
+            self.assertEqual(harness.main(['after-update']), 0)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertIs(json.loads(output.getvalue())['ok'], True)
 
 
 if __name__ == '__main__':
