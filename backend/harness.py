@@ -906,7 +906,8 @@ def _status(config=None, *, include_usage=True):
     local_verified = bool(local_component['enabled'] and local_component['selectedCount'] > 0
                           and local_component['connectedCount'] == local_component['selectedCount'])
     result = {"schemaVersion": 1, "phase": 7, "omarchyVersion": version,
-            "host": {"name": host.name, "version": version, "cli": host.cli or ""},
+            "host": {"name": host.name, "version": version, "cli": host.cli or "", "available": host.name != "none",
+                     "detail": tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.') if host.name == "none" else ""},
             "pluginVersion": manifest_version, "needsReconnect": config.get('pluginVersion') != manifest_version or team_agent_changed(config, agents),
             "agents": agents, "components": components,
             "needsReconcile": bool(goals.repair_plan(agents, components)[0]), "lastReconcile": config.get('lastReconcile', {}),
