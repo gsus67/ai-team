@@ -137,7 +137,8 @@ def breakdown_dir():
 
 
 def prices_path():
-    return Path.home() / '.config/omarchy/agents/prices.json'
+    config = os.environ.get('XDG_CONFIG_HOME')
+    return (Path(config) if config else Path.home() / '.config') / 'omarchy/agents/prices.json'
 
 
 def window_days_setting():

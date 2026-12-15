@@ -7,6 +7,7 @@ written when the user, or the AI auto-fill for an empty field, sets it.
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 
 from i18n import tr
@@ -23,7 +24,8 @@ def _prices():
 
 
 def path():
-    return Path.home() / '.config/omarchy/agents/prices.json'
+    config = os.environ.get('XDG_CONFIG_HOME')
+    return (Path(config) if config else Path.home() / '.config') / 'omarchy/agents/prices.json'
 
 
 def _load():
