@@ -909,9 +909,55 @@ class ProcessTests(unittest.TestCase):
             time.sleep(0.2)
         self.assertFalse(self.alive(info['pid']))
 
+    def test_status_never_deletes_what_a_concurrent_start_just_published(self):
+        directory = web_local.runtime_dir()
+        directory.mkdir(parents=True, mode=0o700)
+        info_path = directory / 'server.json'
+        info_path.write_text(json.dumps({'pid': 2 ** 22 + 1, 'port': 1}))  # resto de un servidor anterior
+        fresh = json.dumps({'pid': os.getpid(), 'port': 4242, 'startedAt': 1})
+
+        def start_publishes_while_status_checks(pid):
+            web_local.atomic_files.atomic_write(info_path, fresh)  # start publica entre la lectura y la comprobación
+            return False
+
+        with patch.object(web_local, '_is_ours', side_effect=start_publishes_while_status_checks):
+            self.assertIsNone(web_local.read_info())
+        self.assertEqual(info_path.read_text(), fresh)
+
+    def test_status_leaves_a_stale_file_and_stop_cleans_it_under_the_lock(self):
+        directory = web_local.runtime_dir()
+        directory.mkdir(parents=True, mode=0o700)
+        info_path = directory / 'server.json'
+        info_path.write_text(json.dumps({'pid': 2 ** 22 + 1, 'port': 1}))
+        self.assertIsNone(web_local.read_info())
+        self.assertTrue(info_path.exists())  # estado solo de lectura
+        with lease(directory / 'control.lock', exclusive=True), self.assertRaises(web_local.BusyError):
+            web_local.stop()  # con start/stop en curso, stop no toca nada
+        self.assertTrue(info_path.exists())
+        self.assertFalse(web_local.stop())
+        self.assertFalse(info_path.exists())
+
+    def test_a_failed_publication_does_not_leave_an_orphan_server(self):
+        children = []
+        real_popen = subprocess.Popen
+
+        def recording(*args, **kwargs):
+            children.append(real_popen(*args, **kwargs))
+            return children[-1]
+
+        with patch.object(web_local.subprocess, 'Popen', side_effect=recording), \
+                patch.object(web_local.atomic_files, 'atomic_write', side_effect=OSError('disco lleno')):
+            with self.assertRaises(OSError):
+                web_local.start()
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())  # matado y recogido
+        self.assertFalse(web_local._is_ours(children[0].pid))
+        self.assertIsNone(web_local.read_info())
+
     def test_stop_never_signals_an_unrelated_process(self):
         sleeper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])  # noqa: S603
-        self.addCleanup(sleeper.kill)
+        self.addCleanup(sleeper.wait)
+        self.addCleanup(sleeper.kill)  # se mata y se recoge: sin ResourceWarning
         directory = web_local.runtime_dir()
         directory.mkdir(parents=True, mode=0o700)
         (directory / 'server.json').write_text(json.dumps({'pid': sleeper.pid, 'port': 1}))

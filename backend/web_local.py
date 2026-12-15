@@ -775,13 +775,13 @@ def _is_ours(pid):
 
 
 def read_info():
+    """Solo lee: borrar server.json es cosa de start/stop con control.lock; status no puede pisar lo que start acaba de publicar."""
     try:
         value = json.loads(_info_path().read_text())
         pid, port = value['pid'], value['port']
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if type(pid) is not int or type(port) is not int or not _is_ours(pid):
-        _info_path().unlink(missing_ok=True)
         return None
     return {'pid': pid, 'port': port, 'startedAt': value.get('startedAt', 0)}
 
@@ -814,11 +814,11 @@ def start(*, idle_seconds=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS):
             try:
                 child.stdin.write((code + '\n').encode())
                 child.stdin.close()
-            except OSError:
-                child.kill()
+                port = listener.getsockname()[1]
+                atomic_files.atomic_write(_info_path(), json.dumps({'pid': child.pid, 'port': port, 'startedAt': int(time.time())}))
+            except BaseException:  # sin server.json nadie podría pararlo: no se deja un servidor huérfano
+                _kill(child)
                 raise
-            port = listener.getsockname()[1]
-            atomic_files.atomic_write(_info_path(), json.dumps({'pid': child.pid, 'port': port, 'startedAt': int(time.time())}))
         finally:
             listener.close()
         deadline = now() + START_TIMEOUT
@@ -830,9 +830,15 @@ def start(*, idle_seconds=IDLE_SECONDS, code_ttl=CODE_TTL_SECONDS):
                 threading.Thread(target=child.wait, daemon=True).start()  # recoge al hijo si seguimos vivos (pruebas)
                 return {'pid': child.pid, 'port': port, 'startedAt': int(time.time())}, code
             time.sleep(0.05)
-        child.kill()
+        _kill(child)
         _info_path().unlink(missing_ok=True)
         raise native_plugins.PluginError(tr('El servidor web no respondió a tiempo.'))
+
+
+def _kill(child):
+    child.kill()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        child.wait(STOP_TIMEOUT)
 
 
 def stop():
@@ -843,6 +849,7 @@ def stop():
     with lease(directory / 'control.lock', exclusive=True):
         info = read_info()
         if not info:
+            _info_path().unlink(missing_ok=True)  # restos de un servidor que ya no existe (con el bloqueo tomado)
             return False
         pid = info['pid']
         os.kill(pid, signal.SIGTERM)
