@@ -15,6 +15,7 @@ import context_policy
 import context_run
 import context_state
 import native_launcher
+from node_typescript import NEEDS_NODE_TYPESCRIPT, node_imports_typescript
 
 
 class ReviewRegressions(unittest.TestCase):
@@ -80,6 +81,7 @@ class ReviewRegressions(unittest.TestCase):
         prepared, _, _ = context_run.prepare(command, 'codex', 'code', config, Path.cwd())
         self.assertEqual(prepared, command)
 
+    @unittest.skipUnless(node_imports_typescript(), NEEDS_NODE_TYPESCRIPT)
     def test_pi_memory_disabled_runs_no_start_or_prompt_hooks(self):
         extension = (Path(__file__).resolve().parents[1] / 'extensions/pi-context-policy.ts').as_uri()
         script = '''const {default: extension}=await import(process.argv[1]); const h={};
@@ -107,6 +109,7 @@ if (h.before_agent_start) await h.before_agent_start({systemPrompt:"base"},ctx);
                     if 'compact_prompt' in value:
                         self.assertIn('/work/proyecto-😀', value['compact_prompt'])
 
+    @unittest.skipUnless(node_imports_typescript(), NEEDS_NODE_TYPESCRIPT)
     def test_pi_overflow_never_cancelled_under_floor(self):
         extension = (Path(__file__).resolve().parents[1] / 'extensions/pi-context-policy.ts').as_uri()
         script = '''const {default: extension}=await import(process.argv[1]); const h={};
@@ -115,6 +118,7 @@ extension({on:(e,f)=>h[e]=f}); const r=await h.session_before_compact({reason:"o
         result = subprocess.run(['node', '--input-type=module', '-e', script, extension], env=env, capture_output=True, text=True, check=True)
         self.assertNotEqual(json.loads(result.stdout), {'cancel': True})
 
+    @unittest.skipUnless(node_imports_typescript(), NEEDS_NODE_TYPESCRIPT)
     def test_pi_start_and_idle_context_reach_first_and_next_turn(self):
         extension = (Path(__file__).resolve().parents[1] / 'extensions/pi-context-policy.ts').as_uri()
         script = '''const {default: extension}=await import(process.argv[1]); const h={};
