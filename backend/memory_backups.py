@@ -205,7 +205,7 @@ def _units(script):
 
 
 def ensure_systemd(enabled):
-    """Fails before any change when systemd is needed (enable, or remove managed units) but absent, e.g. WSL2 without systemd."""
+    """Fails before any change when systemd is needed (enable, or remove managed units) but ``systemctl`` is not found on PATH; it does not check that a user systemd instance is running."""
     if shutil.which('systemctl'):return
     folder=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'systemd/user'
     if enabled or any((folder/(UNIT+suffix)).exists() for suffix in ('.service','.timer')):
