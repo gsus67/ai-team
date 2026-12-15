@@ -789,6 +789,22 @@ class DataTests(WebCase):
         self.assertEqual(data['error'], 'Sign in with the code.')
 
 
+    def test_errors_from_run_step_follow_the_configured_language(self):
+        config = Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team'
+        config.mkdir(parents=True, exist_ok=True)
+        settings = config / 'settings.json'
+        cookie, csrf = self.session()
+        for language, error, expected in (
+                ('en', 'No se pudo ejecutar el subcomando: boom', 'Could not run subcommand: boom'),
+                ('en', 'El subcomando terminó con salida 7.', 'The subcommand exited with code 7.'),
+                ('es', 'Could not run subcommand: boom', 'No se pudo ejecutar el subcomando: boom'),
+                ('en', 'Mensaje desconocido del harness', 'Mensaje desconocido del harness')):
+            settings.write_text(json.dumps({'schemaVersion': 1, 'language': language}))
+            self.outcome = {'ok': False, 'message': '', 'error': error, 'data': None, 'operation': None}
+            _, data = self.act('team-github', {'enabled': True}, cookie=cookie, csrf=csrf)
+            self.assertEqual(data['error'], expected, language)
+
+
 class StaticAssetTests(unittest.TestCase):
     def test_the_page_has_no_inline_code_and_the_script_avoids_dangerous_sinks(self):
         page = (ROOT / 'web/index.html').read_text()
@@ -800,6 +816,15 @@ class StaticAssetTests(unittest.TestCase):
             self.assertNotIn(sink, script)
         self.assertNotRegex(script, r'https?://')
         self.assertNotRegex((ROOT / 'web/style.css').read_text(), r'@import|url\(|https?://|#[0-9a-fA-F]{3,8}\b')
+
+    def test_the_script_labels_every_role_id_and_reloads_the_texts_after_a_language_change(self):
+        import team
+        script = (ROOT / 'web/app.js').read_text()
+        for role in team.ALL_ROLES:
+            self.assertRegex(script, rf"\b{role}: tr\('[^']+'\)", role)  # el id llega sin traducir
+        self.assertIn("row(grow(roleLabel(name)", script)
+        self.assertRegex(script, r"action === 'set-language' && data\.ok;\s+if \(languageChanged\) await loadTable\(\)")
+        self.assertEqual(script.count("api('/api/i18n')"), 1)  # una sola carga de la tabla, reutilizada al empezar y al cambiar
 
     def test_every_visible_script_string_is_translated(self):
         import translation_guard

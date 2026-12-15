@@ -17,6 +17,9 @@
     return values ? text.replace(/\{(\w+)\}/g, (match, key) => (key in values ? String(values[key]) : match)) : text;
   };
 
+  // Los ids de papel llegan sin traducir (plan, code…): se rotulan al pintar, con la tabla del idioma actual.
+  const roleLabel = (id) => ({ plan: tr('Planificar'), code: tr('Programar'), review: tr('Revisar'), simple: tr('Tareas sencillas'), code2: tr('Programar 2') }[id] || id);
+
   const el = (tag, props, ...children) => {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(props || {})) {
@@ -45,6 +48,12 @@
     }
   };
 
+  const loadTable = async () => {
+    const reply = await api('/api/i18n');
+    if (reply.data.ok) table = reply.data.table;
+    document.documentElement.lang = reply.data.language || 'es';
+  };
+
   const say = (text, error) => {
     notice = { text: text || '', error: Boolean(error) };
     const node = document.getElementById('status');
@@ -63,8 +72,10 @@
     pending = false;
     if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
     if (data.state) state = data.state;
+    const languageChanged = action === 'set-language' && data.ok;
+    if (languageChanged) await loadTable();  // textos fijos, etiquetas de papel y mensajes pasan al idioma nuevo
     if (after && data.ok) after(data);
-    say(data.ok ? (data.message || tr('Hecho.')) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
+    say(data.ok ? (languageChanged ? tr('Hecho.') : (data.message || tr('Hecho.'))) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
     render();
   };
 
@@ -103,7 +114,7 @@
       row(grow(tr('Límite de consumo')), toggle(guard.enabled, guard.enabled ? tr('Activada') : tr('Desactivada'), () => act('usage-guard', { enabled: !guard.enabled, percent: guard.percent })),
         percent, el('button', { type: 'button', disabled: pending, text: tr('Guardar'), on: { click: () => act('usage-guard', { enabled: guard.enabled, percent: Number.parseInt(percent.value, 10) || guard.percent }) } })),
       row(grow(tr('Ventana de medición')), segmented([[7, tr('7 días')], [30, tr('30 días')]], state.usageWindowDays, (days) => act('usage-window', { days }))),
-      ...roles.map(([name, role]) => row(grow(name, [role.agent, role.model, role.effort].filter(Boolean).join(' · ')))),
+      ...roles.map(([name, role]) => row(grow(roleLabel(name), [role.agent, role.model, role.effort].filter(Boolean).join(' · ')))),
       row(grow(tr('Papeles recomendados')), action(tr('Restablecer'), 'team-recommend')));
   };
 
@@ -184,9 +195,7 @@
   }
 
   const start = async () => {
-    const reply = await api('/api/i18n');
-    if (reply.data.ok) table = reply.data.table;
-    document.documentElement.lang = reply.data.language || 'es';
+    await loadTable();
     const session = await api('/api/session');
     if (session.data.authenticated) {
       csrf = session.data.csrf;

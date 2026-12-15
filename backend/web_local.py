@@ -492,7 +492,7 @@ class _DeadlineReader(io.RawIOBase):
     def readinto(self, buffer):
         remaining = self._deadline - now()
         if remaining <= 0:
-            raise TimeoutError('plazo de la petición agotado')
+            raise TimeoutError  # plazo de la petición agotado: handle_one_request cierra la conexión
         self._sock.settimeout(min(remaining, self._each))
         return self._sock.recv_into(buffer)
 
@@ -698,7 +698,9 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             server.state.working(-1)
             server.snapshots.invalidate()
-        result = {'ok': bool(outcome.get('ok')), 'message': outcome.get('message', ''), 'error': outcome.get('error', '')}
+        # El texto lo escribió el harness hijo (o run_step) en su idioma: se pasa al idioma configurado ahora.
+        result = {'ok': bool(outcome.get('ok')), 'error': i18n.saved_message(outcome.get('error', ''), self.language),
+                  'message': i18n.saved_message(outcome.get('message', ''), self.language)}
         operation = outcome.get('operation') if isinstance(outcome.get('operation'), dict) else {}
         try:
             result['state'] = server.snapshots.get() if result['ok'] or outcome.get('data') else None
