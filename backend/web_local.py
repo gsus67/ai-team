@@ -59,6 +59,8 @@ WEB_DIR = Path(__file__).resolve().parents[1] / 'web'
 BACKUP_NAME = re.compile(r'ai-team-memory-\d{8}T\d{6}Z-[a-f0-9]{12}\.zip')
 TOKEN_PATTERN = re.compile(r'[0-9a-f]{64}')
 SESSION_PATTERN = re.compile(r'[A-Za-z0-9_-]{20,80}')
+STALE_COOKIE_PATTERN = re.compile(COOKIE + r'_[0-9]{1,5}')
+MAX_COOKIE_HEADER = 4096
 STATIC = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     '/index.html': ('index.html', 'text/html; charset=utf-8'),
@@ -581,9 +583,21 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _expired_cookies(self):
+        """Set-Cookie con Max-Age=0 para las cookies de sesión de otros puertos que el navegador aún envía."""
+        header = self.headers.get('Cookie', '')
+        if len(header) > MAX_COOKIE_HEADER:
+            return ()
+        try:
+            jar = http.cookies.SimpleCookie(header)
+        except http.cookies.CookieError:
+            return ()
+        stale = sorted(name for name in jar if name != self.server.cookie_name and STALE_COOKIE_PATTERN.fullmatch(name))
+        return tuple(('Set-Cookie', f'{name}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0') for name in stale)
+
     def _session(self):
         header = self.headers.get('Cookie', '')
-        if len(header) > 1024:
+        if len(header) > MAX_COOKIE_HEADER:
             return None, None
         try:
             jar = http.cookies.SimpleCookie(header)
@@ -675,7 +689,7 @@ class Handler(BaseHTTPRequestHandler):
             outcome = server.state.login(body['code'])
             if outcome[0] == 'ok':
                 cookie = f'{server.cookie_name}={outcome[1]}; HttpOnly; SameSite=Strict; Path=/; Max-Age={server.state.max_age}'
-                return self._json(200, {'ok': True, 'csrf': outcome[2]}, (('Set-Cookie', cookie),))
+                return self._json(200, {'ok': True, 'csrf': outcome[2]}, (('Set-Cookie', cookie), *self._expired_cookies()))
             if outcome[0] == 'bad':
                 return self._fail(403, tr('Código incorrecto.'), remaining=outcome[1])
             return self._fail(403, tr('El código ya no es válido. Para uno nuevo ejecuta ai-team web stop y ai-team web start.'), closed=True)

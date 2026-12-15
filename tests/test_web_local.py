@@ -171,6 +171,32 @@ class AccessTests(WebCase):
         self.assertFalse(self.request('GET', '/api/session', headers={'Cookie': f'{web_local.COOKIE}={cookie}'})[1]['authenticated'])
         self.assertTrue(self.request('GET', '/api/session', cookie=cookie)[1]['authenticated'])
 
+    def test_login_expires_session_cookies_left_by_other_ports(self):
+        prefix = web_local.COOKIE
+        stale = [f'{prefix}_{port}=' + 'A' * 43 for port in (40001, 40002)]
+        headers = {'Cookie': '; '.join([*stale, 'otra=1', f'{prefix}_x=1'])}
+        response, _ = self.request('POST', '/api/login', {'code': CODE}, headers=headers)
+        cookies = response.msg.get_all('Set-Cookie')
+        self.assertEqual(response.status, 200)
+        self.assertTrue(cookies[0].startswith(f'{prefix}_{self.port}='))
+        expired = sorted(item.partition('=')[0] for item in cookies[1:])
+        self.assertEqual(expired, [f'{prefix}_40001', f'{prefix}_40002'])  # ni 'otra' ni nombres ajenos
+        for item in cookies[1:]:
+            self.assertIn('Max-Age=0', item)
+            self.assertIn('Path=/', item)
+
+    def test_a_failed_login_expires_nothing_and_the_cookie_header_limit_is_4096(self):
+        prefix = web_local.COOKIE
+        response, _ = self.request('POST', '/api/login', {'code': 'MALO'}, headers={'Cookie': f'{prefix}_40001=' + 'A' * 43})
+        self.assertIsNone(response.getheader('Set-Cookie'))
+        cookie, _ = self.session()
+        extra = '; '.join(f'{prefix}_{40000 + n}=' + 'A' * 43 for n in range(40))
+        big = f'{prefix}_{self.port}={cookie}; ' + extra
+        self.assertGreater(len(big), 1024)
+        self.assertLessEqual(len(big), 4096)
+        self.assertEqual(self.request('GET', '/api/state', headers={'Cookie': big})[0].status, 200)
+        self.assertEqual(self.request('GET', '/api/state', headers={'Cookie': big + '; x=' + 'y' * 4096})[0].status, 401)
+
     def test_logout_clears_the_cookie_with_the_same_name(self):
         cookie, csrf = self.session()
         response, _ = self.request('POST', '/api/logout', {}, cookie=cookie, csrf=csrf)
