@@ -12,7 +12,9 @@ from i18n import tr
 import team
 
 HARNESS_SCRIPT = Path(__file__).resolve().with_name('harness.py')
-STEP_TIMEOUT_SECONDS = 180
+# Debe superar con holgura el plazo de cada operación interna de harness.py (BACKEND_OPERATION_TIMEOUT_SECONDS):
+# un paso encadena varias y cortarlo antes dejaría una instalación o actualización a medias.
+STEP_TIMEOUT_SECONDS = 900
 AGENT_IDS = ('claude', 'claude-2', 'codex', 'codex-2', 'pi', 'muse', 'antigravity')
 GOAL_IDS = ('superpowers', 'memory', 'team', 'local-tools')
 LANGUAGES = ('system', 'es', 'en')
@@ -265,6 +267,8 @@ def run_step(argv: list[str], runner=None) -> dict:
     command = [sys.executable, str(HARNESS_SCRIPT), *argv]
     try:
         result = (_default_runner if runner is None else runner)(command)
+    except subprocess.TimeoutExpired:  # su texto lleva el comando completo (p. ej. el token de restauración)
+        return _step_error(argv, str(tr('La operación tardó demasiado y se detuvo.')))
     except (OSError, subprocess.SubprocessError) as exc:
         return _step_error(argv, str(tr('No se pudo ejecutar el subcomando: {error}', error=str(exc))))
     try:
@@ -276,7 +280,8 @@ def run_step(argv: list[str], runner=None) -> dict:
     ok = bool(payload.get('ok')) and result.returncode == 0
     text = str(payload.get('message') or '')
     err = str(payload.get('error') or '') or ('' if ok else str(tr('El subcomando terminó con salida {code}.', code=result.returncode)))
-    return {'argv': list(argv), 'ok': ok, 'message': text, 'error': err, 'data': payload.get('data')}
+    return {'argv': list(argv), 'ok': ok, 'message': text, 'error': err, 'data': payload.get('data'),
+            'operation': payload.get('operation')}
 
 
 def execute_steps(steps: list[list[str]], runner=None) -> list[dict]:
