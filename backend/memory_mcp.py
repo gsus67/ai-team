@@ -71,7 +71,7 @@ def _main():
                            AI_TEAM_SESSION_PROJECT=identity.parent.name if identity.name==".git" else identity.name)
     script = str(Path(__file__).with_name("memory_projects.mjs"))
     with runtime_guard.lease(runtime_guard.memory_lock(args.store), inherit=True):
-        os.execvpe(args.node, [args.node, script], environment)
+        os.execvpe(args.node, [args.node, script], environment)  # noqa: S606 -- node con argv fijo, sin shell
 
 
 if __name__ == "__main__":

@@ -19,8 +19,8 @@ PAID_PROVIDERS=('xai','xiaomi')
 XIAOMI_MODELS=('mimo-v2.6-pro','mimo-v2.6-flash','mimo-v2.6-pro-ultraspeed')
 XIAOMI_MODES=('api','tokenplan')
 XIAOMI_REGIONS=('sgp','ams','cn')
-XIAOMI_TOKEN_PLAN_PROVIDER='xiaomi-token-plan-'
-XIAOMI_TOKEN_PLAN_URL='https://token-plan-{region}.xiaomimimo.com/v1'
+XIAOMI_TOKEN_PLAN_PROVIDER='xiaomi-token-plan-'  # noqa: S105 -- nombre público de proveedor, no una credencial
+XIAOMI_TOKEN_PLAN_URL='https://token-plan-{region}.xiaomimimo.com/v1'  # noqa: S105 -- plantilla de URL pública, no una credencial
 
 
 def home():
@@ -489,7 +489,7 @@ def free_nous_catalog(value):
 
 def refresh_nous(config,settings_file=None):
     import urllib.request,hashlib
-    with urllib.request.urlopen(NOUS_URL+'/models',timeout=20) as response:
+    with urllib.request.urlopen(NOUS_URL+'/models',timeout=20) as response:  # noqa: S310 -- URL https fija (NOUS_URL)
         content=response.read(4*1024*1024+1)
     if len(content)>4*1024*1024:raise native_plugins.PluginError(tr('El catálogo Nous supera el límite de lectura.'))
     catalog=free_nous_catalog(json.loads(content))
