@@ -24,6 +24,7 @@ import native_plugins
 import shared_memory
 import native_launcher
 from host_shell import detect, plugin_update_command, prepare_environment, shell_version
+import wsl_host
 import context_policy
 import role_usage
 import usage_start
@@ -910,7 +911,8 @@ def _status(config=None, *, include_usage=True):
                           and local_component['connectedCount'] == local_component['selectedCount'])
     result = {"schemaVersion": 1, "phase": 7, "omarchyVersion": version,
             "host": {"name": host.name, "version": version, "cli": host.cli or "", "available": host.name != "none",
-                     "detail": tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.') if host.name == "none" else ""},
+                     "detail": tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.') if host.name == "none" else "",
+                     "wsl": wsl_host.detect()},
             "pluginVersion": manifest_version, "needsReconnect": config.get('pluginVersion') != manifest_version or team_agent_changed(config, agents),
             "agents": agents, "components": components,
             "needsReconcile": bool(goals.repair_plan(agents, components)[0]), "lastReconcile": config.get('lastReconcile', {}),

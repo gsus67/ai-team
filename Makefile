@@ -1,8 +1,11 @@
-.PHONY: check test test-verbose validate lint smoke validate-swayshell
+.PHONY: check check-core test test-verbose validate lint smoke validate-swayshell
 
 SWAYSHELLCTL ?= swayshellctl
 
 check: validate test lint smoke
+
+# Núcleo sin escritorio: sin lint QML ni smoke Wayland (validate se omite si no hay omarchy).
+check-core: validate test
 
 validate:
 	@if command -v omarchy >/dev/null 2>&1; then omarchy plugin validate .; \

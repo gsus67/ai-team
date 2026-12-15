@@ -34,8 +34,8 @@ def version(value):
 
 
 def metadata(url):
-    request = urllib.request.Request(url, headers={'User-Agent': 'AI-Team', 'Accept': 'application/json'})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    request = urllib.request.Request(url, headers={'User-Agent': 'AI-Team', 'Accept': 'application/json'})  # noqa: S310 -- URL https fija del canal oficial
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 -- URL https fija del canal oficial
         content = response.read(1024 * 1024 + 1)
     if len(content) > 1024 * 1024:
         raise UpdateError(tr('Los metadatos oficiales superan el límite admitido.'))

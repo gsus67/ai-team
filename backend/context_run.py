@@ -369,7 +369,7 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
             raise ValueError(str(error)) from error
     if not policy['enabled']:
         # Exact native behavior, including stdout/stderr, when explicitly disabled.
-        os.execvpe(command[0], command, dict(os.environ))
+        os.execvpe(command[0], command, dict(os.environ))  # noqa: S606 -- argv fijo, sin shell, comando ya validado
         return 0
     final = None
     fatal = None

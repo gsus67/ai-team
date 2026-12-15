@@ -113,5 +113,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except Exception:  # noqa: BLE001 - a failed reading must not interrupt the user's work.
+    except Exception:  # noqa: BLE001, S110 - a failed reading must not interrupt the user's work.
         pass

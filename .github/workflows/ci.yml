@@ -25,3 +25,82 @@ jobs:
           python3 -O -m unittest discover -s tests -p 'test_state_confinement.py' -q
       - name: Plugin manifest
         run: python3 -c "import json; json.load(open('manifest.json'))"
+
+  # Núcleo sin escritorio (CLI, memoria, web local): sin Omarchy, QML ni Wayland.
+  core:
+    name: Core (${{ matrix.name }})
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      # TODO: fijar por digest (image@sha256:...) cuando se pueda obtener con red.
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora 44
+            image: fedora:44
+            install: dnf -y install make git python3 nodejs
+            require_node_ts: "1"  # el nodejs de Fedora debe importar .ts (22.18+): si no, los tests de Pi fallan
+          - name: Debian 13
+            image: debian:13
+            install: apt-get update && apt-get install -y --no-install-recommends make git python3 nodejs ca-certificates
+    steps:
+      - name: Dependencies
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Git safe.directory
+        # El contenedor corre como root en un workspace de otro UID: sin esto git rechaza el repo.
+        run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+      - name: make check-core
+        env:
+          HOME: /tmp/ai-team-ci/home
+          XDG_CONFIG_HOME: /tmp/ai-team-ci/config
+          XDG_DATA_HOME: /tmp/ai-team-ci/data
+          XDG_STATE_HOME: /tmp/ai-team-ci/state
+          XDG_CACHE_HOME: /tmp/ai-team-ci/cache
+          NOUS_TEST_TIMEOUT: "3"
+          # Debian 13 trae Node 20 y sigue saltando esos tests; en Fedora son obligatorios.
+          AI_TEAM_REQUIRE_NODE_TS: ${{ matrix.require_node_ts }}
+        run: mkdir -p "$HOME" && make check-core
+
+  core-ubuntu:
+    name: Core (Ubuntu)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: make check-core
+        env:
+          HOME: ${{ runner.temp }}/ai-team/home
+          XDG_CONFIG_HOME: ${{ runner.temp }}/ai-team/config
+          XDG_DATA_HOME: ${{ runner.temp }}/ai-team/data
+          XDG_STATE_HOME: ${{ runner.temp }}/ai-team/state
+          XDG_CACHE_HOME: ${{ runner.temp }}/ai-team/cache
+          NOUS_TEST_TIMEOUT: "3"
+        run: mkdir -p "$HOME" && make check-core
+
+  security:
+    name: Security (gitleaks, ruff S)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gitleaks
+        # TODO: fijar por digest (image@sha256:...) cuando se pueda obtener con red.
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --redact --no-banner
+      - name: ruff check --select S
+        # S603/S607: argv fijos sin shell, ya revisados; el resto va con `# noqa` motivado en cada línea.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ruff"
+          "$RUNNER_TEMP/ruff/bin/pip" install --quiet ruff==0.17.7
+          "$RUNNER_TEMP/ruff/bin/ruff" check --select S --ignore S603,S607 backend tools tests/state_confinement.py
