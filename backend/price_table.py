@@ -29,7 +29,8 @@ def path():
 
 
 def _load():
-    return _prices().load_prices(path(), create=False)
+    module = _prices()
+    return module.load_prices(path(), create=False, legacy=module.legacy_path())
 
 
 def rows():

@@ -117,7 +117,7 @@ class XdgPaths(unittest.TestCase):
         with patch.dict(os.environ, env):
             self.assertEqual(price_table.path(), self.root / 'cfg/omarchy/agents/prices.json')
             self.assertEqual(price_table._load()['m']['input'], 1.5)
-            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path())['m']['input'], 1.5)
+            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path(), legacy=ai_team_usage.prices.legacy_path())['m']['input'], 1.5)
         self.assertFalse((self.root / 'cfg').exists())
         self.assertEqual(legacy.read_bytes(), before)
 
@@ -126,7 +126,7 @@ class XdgPaths(unittest.TestCase):
         env = {'HOME': str(self.root / 'home'), 'XDG_CONFIG_HOME': str(self.root / 'cfg')}
         with patch.dict(os.environ, env):
             self.assertEqual(price_table._load()['m']['input'], 2.5)
-            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path())['m']['input'], 2.5)
+            self.assertEqual(ai_team_usage.prices.load_prices(ai_team_usage.prices_path(), legacy=ai_team_usage.prices.legacy_path())['m']['input'], 2.5)
 
     def test_price_file_keeps_the_current_default_without_xdg(self):
         with patch.dict(os.environ, {'HOME': str(self.root / 'home')}):
