@@ -1186,5 +1186,28 @@ class ProcessTests(unittest.TestCase):
         self.assertFalse(self.http(info, 'GET', '/api/state', cookie=cookie)[1]['state']['team']['githubFlow'])
 
 
+class ServeSocketTests(unittest.TestCase):
+    """WSL1 puede rechazar SO_PROTOCOL: serve() debe pasar familia, tipo y protocolo explícitos."""
+
+    def test_serve_adopts_fd_with_explicit_family_type_and_proto(self):
+        calls = []
+        self.addCleanup(os.umask, os.umask(0o022))  # serve() hace os.umask(0o077)
+
+        class Stop(Exception):
+            pass
+
+        def fake_socket(family=-1, type=-1, proto=-1, fileno=None):
+            calls.append((family, type, proto, fileno))
+            if -1 in (family, type, proto):
+                raise OSError(92, 'Protocol not available')  # lo que hace WSL1 al autodetectar
+            raise Stop
+
+        with patch.object(web_local.socket, 'socket', fake_socket), \
+                patch.object(web_local.sys, 'stdin', io.StringIO('codigo-sintetico\n')):
+            with self.assertRaises(Stop):
+                web_local.serve(7, 60, 60)
+        self.assertEqual(calls, [(socket.AF_INET, socket.SOCK_STREAM, 0, 7)])
+
+
 if __name__ == '__main__':
     unittest.main()
