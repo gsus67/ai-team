@@ -74,19 +74,20 @@ class WebCase(unittest.TestCase):
         self.outcome = {'ok': True, 'message': 'Hecho.', 'error': '', 'data': {}, 'operation': None}
         self.start_server()
 
-    def start_server(self, runner=None, snapshots=None):
+    def start_server(self, runner=None, snapshots=None, tracked=False):
         listener = web_local.make_listener()
-        self.server = web_local.Server(listener, self.state, runner=runner or self.run_step,
+        self.server = web_local.Server(listener, self.state, runner=None if tracked else runner or self.run_step,
                                        snapshots=snapshots or web_local.Snapshots(source=lambda: FAKE_SNAPSHOT),
                                        lock_path=self.root / 'action.lock')
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
         thread.start()
-        self.addCleanup(self.stop_server, thread)
+        self.addCleanup(self.stop_server, self.server, thread)
 
-    def stop_server(self, thread):
-        self.server.shutdown()
-        self.server.server_close()
+    @staticmethod
+    def stop_server(server, thread):
+        server.shutdown()
+        server.server_close()
         thread.join(5)
 
     def run_step(self, argv):
@@ -618,6 +619,95 @@ class ActionTests(WebCase):
             self.assertEqual(web_local.backup_path(good), str(folder / good))
             with self.assertRaises(web_local.WebError):
                 web_local.backup_path('otro.zip')
+
+
+class ShutdownTests(WebCase):
+    """`stop` con una acción en curso: el harness hijo no puede sobrevivir al servidor ni al bloqueo."""
+
+    def setUp(self):
+        super().setUp()
+        self.sleeper = self.root / 'sleeper.py'
+        self.sleeper.write_text('import time\ntime.sleep(60)\n')
+        patcher = patch.object(web_local.setup_wizard, 'HARNESS_SCRIPT', self.sleeper)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.start_server(tracked=True)  # runner real: lanza HARNESS_SCRIPT (aquí, un script que duerme)
+
+    def wait_for_child(self):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with self.server._children_lock:
+                children = list(self.server._children)
+            if children:
+                return children[0]
+            time.sleep(0.05)
+        self.fail('la acción no llegó a lanzar su proceso')
+
+    def action_in_thread(self):
+        cookie, csrf = self.session()
+        result = {}
+
+        def run():
+            response, data = self.act('team-github', {'enabled': True}, cookie=cookie, csrf=csrf)
+            result.update(status=response.status, data=data)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        self.addCleanup(thread.join, 15)
+        return thread, result
+
+    def test_stop_during_an_action_ends_the_child_before_the_lock_is_released(self):
+        thread, result = self.action_in_thread()
+        child = self.wait_for_child()
+        self.assertIsNone(child.poll())
+        with self.assertRaises(web_local.BusyError), lease(self.root / 'action.lock', exclusive=True):
+            pass  # mientras la acción vive, nadie más la ejecuta
+        self.server.shutdown_and_close()
+        self.server.drain(grace=0.3)
+        thread.join(15)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNotNone(child.poll())  # el grupo del hijo terminó y ya está recogido
+        self.assertEqual(self.state.busy, 0)
+        self.assertFalse(result['data']['ok'])
+        with lease(self.root / 'action.lock', exclusive=True):
+            pass  # y solo entonces el bloqueo queda libre
+
+    def test_drain_waits_for_a_short_action_without_killing_it(self):
+        self.sleeper.write_text('import json\nprint(json.dumps({"ok": True, "message": "Hecho."}))\n')
+        thread, result = self.action_in_thread()
+        deadline = time.monotonic() + 10
+        while not result and time.monotonic() < deadline and not self.state.busy:
+            time.sleep(0.01)
+        self.server.drain(grace=10)
+        thread.join(10)
+        self.assertTrue(result['data']['ok'])
+
+    def spawn_quietly(self, command):
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            self.server._spawn(command)
+
+    def test_the_action_lock_stays_held_by_the_child_even_if_the_server_goes_away(self):
+        lock = self.root / 'held.lock'
+        with lease(lock, exclusive=True) as fd:
+            self.server._lock_fd = fd
+            thread = threading.Thread(target=self.spawn_quietly, args=([sys.executable, str(self.sleeper)],))
+            thread.start()
+            child = self.wait_for_child()
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait()))
+        with self.assertRaises(web_local.BusyError), lease(lock, exclusive=True):
+            pass  # el servidor soltó su descriptor, pero el hijo conserva el bloqueo
+        self.server._terminate(child)
+        thread.join(10)
+        with lease(lock, exclusive=True):
+            pass
+
+    def test_no_new_action_starts_once_the_server_is_closing(self):
+        cookie, csrf = self.session()
+        self.server.closing = True
+        response, data = self.act('team-github', {'enabled': True}, cookie=cookie, csrf=csrf)
+        self.assertEqual((response.status, data['ok']), (503, False))
+        self.assertEqual(self.server._children, set())
+        self.assertEqual(self.state.busy, 0)
 
 
 class DataTests(WebCase):

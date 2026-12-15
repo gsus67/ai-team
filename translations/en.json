@@ -1049,5 +1049,6 @@
   "Vista previa: {nuevas} nuevas, {iguales} iguales, {conflictos} conflictos": "Preview: {nuevas} new, {iguales} identical, {conflictos} conflicts",
   "XDG_STATE_HOME debe ser una ruta absoluta.": "XDG_STATE_HOME must be an absolute path.",
   "Ya estaba en marcha. Si el código ya se usó, ejecuta ai-team web stop y ai-team web start.": "Already running. If the code was already used, run ai-team web stop and ai-team web start.",
-  "La operación tardó demasiado y se detuvo.": "The operation took too long and was stopped."
+  "La operación tardó demasiado y se detuvo.": "The operation took too long and was stopped.",
+  "El servidor se está cerrando.": "The server is shutting down."
 }

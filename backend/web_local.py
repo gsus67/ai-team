@@ -10,6 +10,7 @@ import i18n
 from i18n import tr
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import io
@@ -47,7 +48,9 @@ MAX_SESSIONS = 4
 SESSION_MAX_AGE = 8 * 3600
 SNAPSHOT_TTL = 2.0
 START_TIMEOUT = 8.0
-STOP_TIMEOUT = 5.0
+ACTION_GRACE = 5.0  # al parar, tiempo que se espera a una acción en curso antes de terminar su grupo de procesos
+TERM_WAIT = 3.0  # y lo que se espera tras SIGTERM antes de SIGKILL
+STOP_TIMEOUT = 15.0  # `stop` espera al servidor: ACTION_GRACE + TERM_WAIT + holgura
 COOKIE = 'aiteam_session'  # prefijo: la cookie lleva el puerto, porque las cookies no se aíslan por puerto
 CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 CODE_LENGTH = 8
@@ -318,6 +321,11 @@ class WebState:
         with self._lock:
             self._last_use = self._clock()
 
+    @property
+    def busy(self):
+        with self._lock:
+            return self._busy
+
     def working(self, delta):
         with self._lock:
             self._busy += delta
@@ -382,7 +390,7 @@ class Server(ThreadingHTTPServer):
         self.socket.close()
         self.socket, self.server_address = sock, (host, port)
         self.state = state
-        self.runner = runner or setup_wizard.run_step
+        self.runner = runner or self.run_action
         self.snapshots = snapshots or Snapshots()
         self.lock_path = lock_path
         self.previews = {}
@@ -390,6 +398,8 @@ class Server(ThreadingHTTPServer):
         self.allowed_origins = frozenset(f'http://{name}' for name in self.allowed_hosts)
         self.cookie_name = f'{COOKIE}_{port}'
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.closing = False
+        self._children, self._children_lock, self._lock_fd = set(), threading.Lock(), None
 
     def process_request(self, request, client_address):
         if client_address[0] != HOST or not self._slots.acquire(blocking=False):
@@ -411,7 +421,61 @@ class Server(ThreadingHTTPServer):
         self.shutdown_and_close()
 
     def shutdown_and_close(self):
+        self.closing = True  # desde aquí no empieza ninguna acción nueva
         threading.Thread(target=self.shutdown, daemon=True).start()
+
+    # Acciones: el harness hijo hereda el bloqueo, así que sigue protegido mientras viva
+    def run_action(self, argv):
+        return setup_wizard.run_step(argv, runner=self._spawn)
+
+    def _spawn(self, command):
+        fd = self._lock_fd
+        with self._children_lock:
+            child = subprocess.Popen(  # noqa: S603 -- harness.py con argv de la tabla cerrada
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                start_new_session=True, close_fds=True, pass_fds=() if fd is None else (fd,))
+            self._children.add(child)
+        try:
+            try:
+                out, err = child.communicate(timeout=setup_wizard.STEP_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                self._terminate(child)
+                raise subprocess.TimeoutExpired(command, setup_wizard.STEP_TIMEOUT_SECONDS) from None
+            return subprocess.CompletedProcess(command, child.returncode, out, err)
+        finally:
+            with self._children_lock:
+                self._children.discard(child)
+            child.wait()
+
+    @staticmethod
+    def _terminate(child):
+        """SIGTERM al grupo del hijo, SIGKILL si no acaba, y lo recoge."""
+        for number, wait in ((signal.SIGTERM, TERM_WAIT), (signal.SIGKILL, None)):
+            if child.poll() is not None:
+                break
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(child.pid, number)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(wait)
+        child.wait()
+
+    def drain(self, grace=ACTION_GRACE):
+        """Espera a las acciones en curso; si siguen, termina sus grupos de procesos."""
+        deadline = now() + grace
+        while self.state.busy and now() < deadline:
+            time.sleep(0.05)
+        if not self.state.busy:
+            return
+        with self._children_lock:
+            children = list(self._children)
+        terminators = [threading.Thread(target=self._terminate, args=(child,)) for child in children]
+        for thread in terminators:
+            thread.start()
+        for thread in terminators:
+            thread.join(TERM_WAIT + 2)
+        deadline = now() + 2
+        while self.state.busy and now() < deadline:
+            time.sleep(0.05)
 
 
 class _DeadlineReader(io.RawIOBase):
@@ -621,8 +685,14 @@ class Handler(BaseHTTPRequestHandler):
         lock = server.lock_path or (runtime_dir() / 'action.lock')
         server.state.working(1)
         try:
-            with lease(lock, exclusive=True):
-                outcome = server.runner(argv)
+            if server.closing:
+                raise WebError(503, tr('El servidor se está cerrando.'))
+            with lease(lock, exclusive=True) as fd:
+                server._lock_fd = fd
+                try:
+                    outcome = server.runner(argv)
+                finally:
+                    server._lock_fd = None
         except BusyError as error:
             raise WebError(409, error.args[0] if error.args else tr('Hay una operación en curso.')) from None
         finally:
@@ -877,6 +947,7 @@ def serve(fd, idle_seconds, code_ttl):
     finally:
         stop_event.set()
         state.revoke_all()
+        server.drain()  # el bloqueo de acciones no se libera mientras viva un harness hijo
         server.server_close()
         try:
             if json.loads(_info_path().read_text()).get('pid') == os.getpid():
