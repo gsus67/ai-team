@@ -1503,6 +1503,7 @@ def _main(argv=None):
             message = tr('{nombre} preparado. Abre sesiones nuevas.', nombre=AGENTS[args.agent])
         elif args.command == "memory-configure":
             previous=memory_backups.settings(config)
+            memory_backups.ensure_systemd(previous["enabled"])
             memory_backups.configure(config,args.destination,args.hours,args.keep,previous["enabled"])
             save_config(config)
             memory_backups.apply_timer(config,Path(__file__).resolve())
@@ -1510,6 +1511,7 @@ def _main(argv=None):
             message=tr('Destino y ajustes de copias guardados. No se han exportado datos.')
         elif args.command == "memory-schedule":
             previous=memory_backups.settings(config)
+            memory_backups.ensure_systemd(args.enabled=="true")
             memory_backups.configure(config,previous["destination"],previous["hours"],previous["keep"],args.enabled=="true")
             save_config(config)
             memory_backups.apply_timer(config,Path(__file__).resolve())

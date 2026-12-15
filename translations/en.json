@@ -976,5 +976,6 @@
   "Token plan · sin verificar": "Token plan · unverified",
   "Sin verificar": "Unverified",
   "Modelo Xiaomi MiMo · sesiones nuevas": "Xiaomi MiMo model · new sessions",
-  "Comprobar Xiaomi MiMo": "Check Xiaomi MiMo"
+  "Comprobar Xiaomi MiMo": "Check Xiaomi MiMo",
+  "La programación diaria necesita systemd; la copia manual sigue disponible.": "The daily schedule needs systemd; manual backups remain available."
 }
