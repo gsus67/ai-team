@@ -891,8 +891,17 @@ def _status(config=None, *, include_usage=True):
     default = config.get("defaultAgent", "")
     chosen = next((a for a in agents if a["id"] == default), None)
     can_launch = bool(chosen and chosen["enabled"] and chosen["installation"] == "installed")
-    launch_detail = (tr('Predeterminado: {nombre}. Clic derecho en el icono abre su sesión nativa.', nombre=chosen['name']) if can_launch else
-                     tr('Elige un perfil seleccionado para el botón Abrir predeterminado.'))
+    wsl = wsl_host.detect()
+    # Sin host de escritorio, en WSL la terminal es la de Windows y solo se abre desde la web.
+    windows_terminal = bool(host.name == "none" and wsl["wsl"] and shutil.which("cmd.exe") and shutil.which("wsl.exe"))
+    launch_detail = (tr('Elige un perfil seleccionado para el botón Abrir predeterminado.') if not can_launch else
+                     tr('Predeterminado: {nombre}. Ábrelo con su botón Abrir: usa una terminal de Windows.', nombre=chosen['name'])
+                     if windows_terminal else
+                     tr('Predeterminado: {nombre}. Clic derecho en el icono abre su sesión nativa.', nombre=chosen['name']))
+    host_detail = ("" if host.name != "none" else
+                   tr('Sin Omarchy ni Swayshell no hay panel; en WSL la interfaz web abre la IA en una terminal de Windows.')
+                   if windows_terminal else
+                   tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.'))
     memory_info = memory_status(config)
     pi_agent = next((row for row in agents if row['id']=='pi'), {})
     catalog = config.get('agentCatalogs', {}).get('pi', {})
@@ -911,8 +920,9 @@ def _status(config=None, *, include_usage=True):
                           and local_component['connectedCount'] == local_component['selectedCount'])
     result = {"schemaVersion": 1, "phase": 7, "omarchyVersion": version,
             "host": {"name": host.name, "version": version, "cli": host.cli or "", "available": host.name != "none",
-                     "detail": tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.') if host.name == "none" else "",
-                     "wsl": wsl_host.detect()},
+                     "canOpenTerminal": host.name != "none" or windows_terminal,
+                     "detail": host_detail,
+                     "wsl": wsl},
             "pluginVersion": manifest_version, "needsReconnect": config.get('pluginVersion') != manifest_version or team_agent_changed(config, agents),
             "agents": agents, "components": components,
             "needsReconcile": bool(goals.repair_plan(agents, components)[0]), "lastReconcile": config.get('lastReconcile', {}),

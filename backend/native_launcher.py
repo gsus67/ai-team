@@ -2,11 +2,13 @@
 
 from i18n import tr
 from host_shell import detect, terminal_command, terminal_cwd_tool
+import wsl_host
 
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -149,15 +151,18 @@ def terminal_cwd():
 def launch(binary, agent, home, *, arguments=(), config=None, role='jefe', context_override=None, cwd=None):
     # Freeze one directory: the context capsule and the terminal must share it.
     cwd = Path(cwd).resolve() if cwd else None
-    policy_args, policy_env = invocation(agent, config=config, role=role, context_override=context_override, cwd=cwd)
     host = detect(which=shutil.which)
+    wsl = host.name == 'none' and wsl_host.detect(which=shutil.which)['wsl']
+    if wsl and cwd is None and re.match(r'/mnt/[a-z](/|$)', os.getcwd()):
+        cwd = Path.home()  # Windows drives are slow and lack Linux permissions.
+    policy_args, policy_env = invocation(agent, config=config, role=role, context_override=context_override, cwd=cwd)
     # uwsm may rebuild the environment. Pass the selected profile inside the
     # terminal command.
     inner = ['/usr/bin/env', '-u', 'CODEX_HOME', '-u', 'CLAUDE_CONFIG_DIR']
     frozen = next((x.split('=', 1)[1] for x in policy_env if x.startswith('AI_TEAM_CONTEXT=')), None)
     if frozen:
         inner[1:1] = ['-C', json.loads(frozen)['cwd']]
-    elif host.name == 'swayshell' and cwd is not None:
+    elif host.name != 'omarchy' and cwd is not None:
         inner[1:1] = ['-C', str(cwd)]
     if agent == 'pi':
         inner += ['-u', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_DIR='+str(home)]
@@ -170,11 +175,23 @@ def launch(binary, agent, home, *, arguments=(), config=None, role='jefe', conte
     elif os.environ.get('CLAUDE_CONFIG_DIR'):
         inner.append('CLAUDE_CONFIG_DIR='+str(home))
     inner += [*policy_env, binary, *policy_args, *arguments]
-    args = terminal_command(host, inner)
+    try:
+        args = terminal_command(host, inner, which=shutil.which)
+    except ValueError as error:
+        raise LauncherError(str(error)) from None
     if args is None:
+        if wsl:
+            raise LauncherError(tr('WSL sin cmd.exe o wsl.exe en el PATH: no se puede abrir la terminal de Windows.'))
         raise LauncherError(tr('No hay Omarchy ni Swayshell para abrir la terminal.'))
-    subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
+    if wsl:
+        try:
+            code = process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            return  # still running: the window is opening
+        if code:
+            raise LauncherError(tr('cmd.exe no pudo abrir la terminal de Windows (código {codigo}).', codigo=code))
 
 
 def authenticate(binary, agent, home):
