@@ -77,7 +77,7 @@ bin/ai-team web open      # also opens the default browser
 bin/ai-team web stop      # revokes every session; no process is left
 ```
 
-Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST made with a session (`/api/login` has no session yet and requires Host, Origin and the single-use code instead). Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It does not open terminals, sign in accounts, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
+Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST made with a session (`/api/login` has no session yet and requires Host, Origin and the single-use code instead). Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It shows each agent's session state and can sign in Codex with its device-auth flow (you approve in your own browser; only the link and the one-time code reach the page, in memory, for the session that asked); for the other agents it shows the command to run in your terminal. It does not open terminals, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
 
 ## Windows (WSL2)
 
@@ -125,7 +125,7 @@ The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through l
 ## Limits
 
 - No orchestrator, router or memory of its own: agents keep their own permissions, models and logins.
-- The web UI is local only (`127.0.0.1`), off by default and closes after 30 minutes without use; it takes no free paths, opens no terminals and signs in no accounts.
+- The web UI is local only (`127.0.0.1`), off by default and closes after 30 minutes without use; it takes no free paths, opens no terminals and signs in no accounts except Codex's device-auth flow.
 - Pi has no system sandbox or per-tool approval; AI Team does not simulate them.
 - CI covers the core only; qmllint and the Wayland smoke test run locally.
 - Changes apply to new sessions, never to open ones. See [SECURITY.md](SECURITY.md).
