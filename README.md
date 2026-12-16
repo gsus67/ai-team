@@ -47,7 +47,7 @@ bin/ai-team setup        # terminal wizard, see below
 bin/ai-team web open     # local web UI, see below
 ```
 
-Optional: link `bin/ai-team` into a directory of your `PATH`. Without Omarchy or Swayshell the panel and "open terminal" are unavailable; the CLI, memory, backups and the web UI keep working. `make check-core` runs the validator (skipped without `omarchy`) and the tests, with no QML lint or Wayland smoke.
+Optional: link `bin/ai-team` into a directory of your `PATH`. Without Omarchy or Swayshell the panel and "open terminal" are unavailable; the CLI, memory, backups and the web UI keep working. Exception: on WSL2, **Open** in the web UI does open a Windows terminal through `cmd.exe`/`wsl.exe` (**not verified** on real Windows). `make check-core` runs the validator (skipped without `omarchy`) and the tests, with no QML lint or Wayland smoke.
 
 ## Terminal setup (no panel)
 
@@ -77,7 +77,7 @@ bin/ai-team web open      # also opens the default browser
 bin/ai-team web stop      # revokes every session; no process is left
 ```
 
-Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST made with a session (`/api/login` has no session yet and requires Host, Origin and the single-use code instead). Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It shows each agent's session state and can sign in Codex with its device-auth flow (you approve in your own browser; only the link and the one-time code reach the page, in memory, for the session that asked); for the other agents it shows the command to run in your terminal. It does not open terminals, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
+Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST made with a session (`/api/login` has no session yet and requires Host, Origin and the single-use code instead). Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It shows each agent's session state and can sign in Codex with its device-auth flow (you approve in your own browser; only the link and the one-time code reach the page, in memory, for the session that asked); for the other agents it shows the command to run in your terminal. The only terminal it opens is **Open** on an installed, selected agent; it takes no free paths and does not change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
 
 ## Windows (WSL2)
 
@@ -110,6 +110,7 @@ The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through l
 
 **Not verified:** `stop`, the distro argument, Chrome (including the per-user `%LOCALAPPDATA%` path), Windows 11, Windows 10 other than LTSC, `wsl --install` from scratch, Ubuntu 24.04, a distro whose default user is root (the new refusal), the missing `curl`/WSL messages, the Internet Explorer fallback, whether `--no-first-run` has any effect in Edge, whether the server survives closing the console for long periods, Firefox and full use of every feature. The changes made after the VM test (root refusal, `curl` timeouts, one profile folder per browser, the per-user Chrome path) were checked only on Linux (syntax and `shellcheck` of the snippets; the file is ASCII with CRLF). `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
 
+- The web UI can now open the AI: **Open** on an installed, selected agent starts a Windows terminal (`cmd.exe` and `wsl.exe` must be available) running that agent in the same distro. It opens in the web server's folder, or in your `$HOME` if that folder is on a Windows drive (`/mnt/<letter>`). In the opened terminal only the server's folder and `PATH` are restored, plus the profile variables AI Team sets; not XDG paths, proxies or the rest of the environment. It was tested only with simulated `cmd.exe`/`wsl.exe`: **not verified** on real Windows.
 - `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address.
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
 
@@ -125,7 +126,7 @@ The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through l
 ## Limits
 
 - No orchestrator, router or memory of its own: agents keep their own permissions, models and logins.
-- The web UI is local only (`127.0.0.1`), off by default and closes after 30 minutes without use; it takes no free paths, opens no terminals and signs in no accounts except Codex's device-auth flow.
+- The web UI is local only (`127.0.0.1`), off by default and closes after 30 minutes without use; it takes no free paths, opens a terminal only to run the agent you choose and signs in no accounts except Codex's device-auth flow.
 - Pi has no system sandbox or per-tool approval; AI Team does not simulate them.
 - CI covers the core only; qmllint and the Wayland smoke test run locally.
 - Changes apply to new sessions, never to open ones. See [SECURITY.md](SECURITY.md).

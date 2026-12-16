@@ -85,7 +85,8 @@
     if (languageChanged) await loadTable();  // textos fijos, etiquetas de papel y mensajes pasan al idioma nuevo
     if (mine !== session) return;
     if (after && data.ok) after(data);
-    say(data.ok ? (languageChanged ? tr('Hecho.') : (data.message || tr('Hecho.'))) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
+    const done = languageChanged ? tr('Hecho.') : action === 'agent-open' ? tr('Se pidió abrir una terminal.') : (data.message || tr('Hecho.'));
+    say(data.ok ? done : (data.error || tr('No se pudo completar la operación.')), !data.ok);
     render();
   };
 
@@ -208,8 +209,10 @@
     agent.version ? el('div', { class: 'muted', text: agent.version }) : null);
   const agentToggle = (agent) => toggle(agent.enabled, agent.enabled ? tr('Seleccionado') : tr('No seleccionado'), () => act('set-agent', { agent: agent.id, enabled: !agent.enabled }));
 
+  const openButton = (agent) => agent.installation === 'installed' && agent.enabled && state.host?.canOpenTerminal !== false ? action(tr('Abrir'), 'agent-open', { agent: agent.id }) : null;
+
   const agentsSection = () => section(tr('Agentes'),
-    ...state.agents.flatMap((agent) => [row(agentName(agent), ...agentBadges(agent), agentToggle(agent), loginStart(agent)), agent.id === 'codex' ? loginPanel() : null]),
+    ...state.agents.flatMap((agent) => [row(agentName(agent), ...agentBadges(agent), agentToggle(agent), openButton(agent), loginStart(agent)), agent.id === 'codex' ? loginPanel() : null]),
     row(grow(tr('Predeterminado'), state.launcher.detail),
       el('select', { 'aria-label': tr('Predeterminado'), disabled: pending, on: { change: (event) => act('set-default-agent', { agent: event.target.value }) } },
         el('option', { value: 'none', text: tr('Ninguno'), selected: !state.launcher.defaultAgent }),
@@ -220,7 +223,7 @@
 
   const agentPage = (agent) => [
     el('p', {}, el('a', { href: '#ajustes', text: tr('Volver a Ajustes') })),
-    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)), ...loginRows(agent),
+    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent), openButton(agent)), ...loginRows(agent),
       ...state.components.map((component) => {
         const target = (component.targets || []).find((item) => item.agent === agent.id);
         const issue = (agent.setupIssues || []).find((item) => item.component === component.id);

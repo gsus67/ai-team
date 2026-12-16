@@ -4,9 +4,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import host_shell
 from host_shell import (
     Host, detect, plugin_update_command, prepare_environment, shell_version,
     terminal_command, terminal_cwd_tool, usage_collector,
@@ -81,7 +82,51 @@ class HostShellTests(unittest.TestCase):
         self.assertEqual(cmd[-2:], ['/usr/bin/env', 'x'])
 
     def test_terminal_command_none_host_returns_none(self):
-        self.assertIsNone(terminal_command(Host('none', None), ['/usr/bin/env', 'x']))
+        self.assertIsNone(terminal_command(Host('none', None), ['/usr/bin/env', 'x'], environ={}, which={}.get))
+
+    WINDOWS = {'cmd.exe': '/mnt/c/Windows/System32/cmd.exe', 'wsl.exe': '/mnt/c/Windows/System32/wsl.exe'}
+
+    def wsl_command(self, argv, *, distro='Ubuntu-24.04', tools=None, path='/usr/bin:/mnt/c/Program Files/x'):
+        environ = {'PATH': path, 'WSL_INTEROP': '/run/x'}
+        if distro is not None:
+            environ['WSL_DISTRO_NAME'] = distro
+        return terminal_command(Host('none', None), argv, environ=environ,
+                                which=(self.WINDOWS if tools is None else tools).get)
+
+    def test_wsl_opens_a_windows_terminal_that_runs_the_exact_argv_in_the_same_distro_and_folder(self):
+        argv = ['/usr/bin/env', 'X={"a": "b & calc.exe | %PATH% ^ > x; $(y)"}', '/absolute/codex']
+        command = self.wsl_command(argv)
+        self.assertEqual(command[:8], [self.WINDOWS['cmd.exe'], '/c', 'start', '',
+                                       r'%SystemRoot%\System32\wsl.exe', '-d', 'Ubuntu-24.04', '--exec'])
+        self.assertEqual(command[8:10], [sys.executable, str(Path(host_shell.__file__).resolve())])
+        self.assertRegex(command[10], r'\A[A-Za-z0-9_-]+\Z')  # nada que cmd.exe pueda interpretar
+        with patch.object(host_shell.os, 'chdir') as chdir, patch.object(host_shell.os, 'execv') as execv, \
+             patch.dict(os.environ):
+            host_shell.run_payload(command[10])
+            self.assertEqual(os.environ['PATH'], '/usr/bin:/mnt/c/Program Files/x')
+        chdir.assert_called_once_with(os.getcwd())
+        execv.assert_called_once_with('/usr/bin/env', argv)
+
+    def test_wsl_without_windows_tools_has_no_terminal(self):
+        for missing in self.WINDOWS:
+            with self.subTest(missing=missing):
+                tools = {name: path for name, path in self.WINDOWS.items() if name != missing}
+                self.assertIsNone(self.wsl_command(['/usr/bin/env'], tools=tools))
+
+    def test_wsl_rejects_what_cmd_could_interpret(self):
+        for distro in (None, '', 'a&calc', 'a%b', 'a^b'):
+            with self.subTest(distro=distro), self.assertRaises(ValueError):
+                self.wsl_command(['/usr/bin/env'], distro=distro)
+        with patch.object(host_shell.sys, 'executable', '/tmp/a&b/python3'), self.assertRaises(ValueError):
+            self.wsl_command(['/usr/bin/env'])
+
+    def test_wsl_rejects_a_command_longer_than_cmd_accepts(self):
+        with self.assertRaises(ValueError):
+            self.wsl_command(['/usr/bin/env', os.urandom(9000).hex()])
+
+    def test_shell_hosts_keep_priority_inside_wsl(self):
+        command = terminal_command(self.omarchy, ['x'], environ={'WSL_DISTRO_NAME': 'Ubuntu'}, which=self.WINDOWS.get)
+        self.assertEqual(command, ['/x/omarchy', 'launch', 'terminal', 'x'])
 
     def test_terminal_cwd_tool_is_only_available_on_omarchy(self):
         tools = {'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}
