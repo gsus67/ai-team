@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -1009,6 +1010,21 @@ class StaticAssetTests(unittest.TestCase):
         self.assertRegex(css, r'\.shell \{[^}]*grid-template-columns: 11rem')  # barra lateral en ancho
         self.assertRegex(css, r'@media \(max-width: 44rem\) \{[^@]*?\bnav \{[^}]*flex-direction: row')  # fila superior en estrecho
         self.assertRegex(css, r'\.content \{[^}]*max-width: 60rem')
+
+    @unittest.skipUnless(shutil.which('node'), 'node no está instalado')
+    def test_focus_notice_and_scroll_behave_on_route_change_login_and_actions(self):
+        # Ejecuta el app.js real con un DOM mínimo (tests/web_dom_check.js).
+        result = subprocess.run(['node', str(ROOT / 'tests/web_dom_check.js'), str(ROOT / 'web/app.js')],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('OK', result.stdout)
+
+    def test_the_stylesheet_supports_forced_colors_and_wraps_the_narrow_nav(self):
+        css = (ROOT / 'web/style.css').read_text()
+        self.assertRegex(css, r'@media \(forced-colors: active\) \{[^@]*aria-current[^@]*Highlight[^@]*HighlightText')
+        self.assertRegex(css, r'@media \(forced-colors: active\) \{[^@]*aria-pressed="true"')
+        self.assertRegex(css, r'@media \(max-width: 44rem\) \{[^@]*?\bnav \{[^}]*flex-wrap: wrap')
+        self.assertNotRegex(css, r'overflow-x')
 
     def test_state_badges_carry_text_and_not_only_color(self):
         script = (ROOT / 'web/app.js').read_text()

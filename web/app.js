@@ -81,7 +81,7 @@
 
   const toggle = (on, label, handler) => el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: pending, text: label, on: { click: handler } });
 
-  const section = (title, ...rows) => el('section', {}, el('h2', { text: title }), ...rows);
+  const section = (title, ...rows) => el('section', {}, el('h2', { tabindex: -1, text: title }), ...rows);
   // Etiqueta a la izquierda (.grow) y todos los controles juntos en un .ctl alineado a la derecha, con la misma altura.
   const grow = (title, detail) => el('div', { class: 'grow' }, el('div', { text: title }), detail ? el('div', { class: 'muted', text: detail }) : null);
   const row = (label, ...cells) => {
@@ -121,7 +121,14 @@
         const target = (component.targets || []).find((item) => item.agent === agent.id);
         const mark = !target || !target.enabled ? null : target.verified ? badge('ok', tr('Conectado')) : badge('warn', tr('Pendiente'));
         return row(grow(component.name, target && target.detail), mark);
+      }),
+      ...(agent.setupIssues || []).map((issue) => {
+        const component = state.components.find((item) => item.id === issue.component);
+        return row(grow(component ? component.name : issue.component, issue.detail), agent.setupState === 'error' ? badge('bad', tr('Error')) : badge('warn', tr('Pendiente')));
       }))];
+
+  const goalsSection = () => section(tr('Objetivos'),
+    ...state.goals.map((goal) => row(grow(goal.name, goal.line), goal.state === 'ok' ? badge('ok', tr('Activada')) : goal.state === 'pending' ? badge('warn', tr('Pendiente')) : null)));
 
   const componentsSection = () => section(tr('Funciones'),
     ...state.components.map((component) => row(
@@ -203,20 +210,25 @@
     if (route.page === 'equipo') return [teamSection()];
     if (route.page === 'consumo') return [usageSection()];
     if (route.page === 'memoria') return [memorySection()];
-    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), maintenanceSection(), languageSection()];
-    return [el('p', { class: 'muted', text: state.summary && state.summary.text }), agentsSection(), componentsSection()];
+    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), maintenanceSection(), languageSection()];
+    return [el('p', { class: 'muted', text: state.summary && state.summary.text }), goalsSection(), agentsSection()];
   };
 
-  // El foco sobrevive al repintado: los enlaces de navegación por id y el resto por posición dentro de la misma página.
+  // El foco sobrevive al repintado de la misma página (enlaces de navegación por id, el resto por posición);
+  // al cambiar de página (o entrar) pasa al encabezado de la nueva, y los avisos anteriores se descartan.
   let focus = null;
+  let paintedKey = null;
   const focusables = () => [...app.querySelectorAll('a[href], button, select, input')];
 
   const render = () => {
     if (!state) return;
     const route = currentRoute();
     const key = route.page + '/' + (route.agent ? route.agent.id : '');
+    const changed = key !== paintedKey;
     const index = focusables().indexOf(document.activeElement);
-    if (index >= 0) focus = { id: document.activeElement.id, index, key };
+    focus = !changed && index >= 0 ? { id: document.activeElement.id, index } : changed ? null : focus;
+    if (changed) notice = { text: '', error: false };
+    paintedKey = key;
     document.documentElement.lang = state.language;
     document.title = 'AI Team · ' + (route.agent ? route.agent.name : pageNames()[route.page]);
     const header = el('header', {}, el('h1', { text: 'AI Team' }),
@@ -227,13 +239,21 @@
     const nav = el('nav', { 'aria-label': tr('Navegación') }, ...PAGES.map((page) => el('a', { id: 'nav-' + page, href: '#' + page, 'aria-current': route.page === page ? 'page' : false, text: pageNames()[page] })));
     app.replaceChildren(header, el('div', { class: 'shell' }, nav,
       el('div', { class: 'content' }, el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }), ...pageContent(route))));
-    const target = focus && (focus.id ? document.getElementById(focus.id) : focus.key === key && focusables()[focus.index]);
+    if (changed) {
+      window.scrollTo(0, 0);
+      const heading = app.querySelector('h2');
+      if (heading) heading.focus();
+      return;
+    }
+    const target = focus && (focus.id ? document.getElementById(focus.id) : focusables()[focus.index]);
     if (target) target.focus();
   };
   window.addEventListener('hashchange', () => render());
 
   function showLogin(message) {
     state = null;
+    focus = null;
+    paintedKey = null;
     const input = el('input', { id: 'code', type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 12, 'aria-label': tr('Código de acceso') });
     const submit = async (event) => {
       event.preventDefault();
