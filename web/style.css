@@ -57,34 +57,43 @@ header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justi
 #status.error { background: var(--danger); border-color: red; border-left-width: 0.35rem; }
 #status.error:empty { background: transparent; border-color: transparent; border-left-width: 1px; }
 
-/* Tarjetas y filas */
+/* Tarjetas y filas: etiqueta a la izquierda y controles juntos a la derecha, con el mismo padding en títulos y filas */
 section { margin: 0.9rem 0; padding: 0 0.9rem 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem; row-gap: 0.4rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
 h2 + .row { border-top: 0; }
 .row .grow { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+.ctl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem; margin-left: auto; max-width: 100%; }
+.ctl:first-child { margin-left: 0; }
+.ctl > label { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2rem; }
 
-/* Controles */
-button, select, input { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--control-border); border-radius: var(--radius-small); padding: 0.3rem 0.75rem; }
+/* Consumo: rejilla igual en todas las filas (etiqueta | barra | porcentaje a la derecha) */
+.meters { flex: 1 1 15rem; display: grid; gap: 0.3rem; min-width: 0; }
+.meter { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 3rem; align-items: center; column-gap: 0.5rem; }
+.meter .pct { text-align: right; font-variant-numeric: tabular-nums; }
+.meter progress { width: 100%; min-width: 0; }
+
+/* Controles: misma altura y mismo relleno en toda la interfaz */
+button, select, input { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--control-border); border-radius: var(--radius-small); height: 2rem; padding: 0 0.75rem; }
 select { max-width: 100%; min-width: 0; }
-button { cursor: pointer; }
+button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { background: var(--control-hover); }
 button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
-input[type="number"] { width: 4.5rem; }
-input[type="checkbox"] { accent-color: var(--accent); }
+input[type="number"] { width: 4rem; padding: 0 0.4rem; text-align: center; }
+input[type="checkbox"] { height: auto; padding: 0; accent-color: var(--accent); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-progress { width: 5.5rem; vertical-align: middle; accent-color: var(--accent); }
+progress { height: 0.7rem; vertical-align: middle; accent-color: var(--accent); }
 
 /* Interruptor: el botón aria-pressed suelto es una píldora que se tiñe al activarse */
-.row > button[aria-pressed] { border-radius: 999px; padding: 0.25rem 0.85rem; }
+.ctl > button[aria-pressed] { border-radius: 999px; padding: 0 0.85rem; }
 button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hover); }
 
 /* Botones segmentados: opciones unidas en un solo bloque */
-.row > .bar { gap: 0; flex-wrap: nowrap; }
-.row > .bar button { border-radius: 0; margin-left: -1px; }
-.row > .bar button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); margin-left: 0; }
-.row > .bar button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
-.row > .bar button:focus-visible { position: relative; z-index: 1; }
+.ctl > .bar { gap: 0; flex-wrap: nowrap; }
+.ctl > .bar button { border-radius: 0; margin-left: -1px; }
+.ctl > .bar button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); margin-left: 0; }
+.ctl > .bar button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
+.ctl > .bar button:focus-visible { position: relative; z-index: 1; }
 
 /* Acceso */
 .login { max-width: 22rem; margin: 4rem auto; padding: 1.4rem 1.2rem; display: flex; flex-direction: column; gap: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }

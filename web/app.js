@@ -82,8 +82,14 @@
   const toggle = (on, label, handler) => el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: pending, text: label, on: { click: handler } });
 
   const section = (title, ...rows) => el('section', {}, el('h2', { text: title }), ...rows);
-  const row = (...cells) => el('div', { class: 'row' }, ...cells);
+  // Etiqueta a la izquierda (.grow) y todos los controles juntos en un .ctl alineado a la derecha, con la misma altura.
   const grow = (title, detail) => el('div', { class: 'grow' }, el('div', { text: title }), detail ? el('div', { class: 'muted', text: detail }) : null);
+  const row = (label, ...cells) => {
+    const controls = cells.filter(Boolean);
+    const lead = label && label.className === 'grow' ? [label] : [];
+    if (!lead.length && label) controls.unshift(label);
+    return el('div', { class: 'row' }, ...lead, controls.length ? el('div', { class: 'ctl' }, ...controls) : null);
+  };
   const action = (label, name, params, extra) => el('button', { type: 'button', disabled: pending, text: label, on: { click: () => act(name, params, extra) } });
 
   const segmented = (options, current, onPick) => el('span', { class: 'bar' },
@@ -118,11 +124,13 @@
       row(grow(tr('Papeles recomendados')), action(tr('Restablecer'), 'team-recommend')));
   };
 
+  const meter = (label, value) => value === null || value === undefined ? null : el('div', { class: 'meter' },
+    el('span', { class: 'muted', text: label }), el('progress', { max: 100, value, 'aria-label': label }), el('span', { class: 'pct', text: Math.round(value) + ' %' }));
+
   const usageSection = () => section(tr('Consumo'),
-    ...(state.usage.length ? state.usage.map((usage) => row(
+    ...(state.usage.length ? state.usage.map((usage) => el('div', { class: 'row' },
       grow(usage.name, usage.tier),
-      usage.five === null || usage.five === undefined ? null : el('span', {}, el('span', { class: 'muted', text: tr('5 h') + ' ' }), el('progress', { max: 100, value: usage.five, 'aria-label': tr('5 h') }), el('span', { text: ' ' + Math.round(usage.five) + ' %' })),
-      usage.weekly === null || usage.weekly === undefined ? null : el('span', {}, el('span', { class: 'muted', text: tr('Semanal') + ' ' }), el('progress', { max: 100, value: usage.weekly, 'aria-label': tr('Semanal') }), el('span', { text: ' ' + Math.round(usage.weekly) + ' %' }))))
+      el('div', { class: 'meters' }, meter(tr('5 h'), usage.five), meter(tr('Semanal'), usage.weekly))))
       : [row(grow(tr('Sin datos de consumo.')))]));
 
   const memorySection = () => {
