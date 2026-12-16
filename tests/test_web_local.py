@@ -1007,9 +1007,15 @@ class StaticAssetTests(unittest.TestCase):
         # el hash nunca se pinta: solo se compara con la lista cerrada
         self.assertNotRegex(script, r'location\.hash[^;\n]*\b(text|href)\b')
         css = (ROOT / 'web/style.css').read_text()
-        self.assertRegex(css, r'\.shell \{[^}]*grid-template-columns: 11rem')  # barra lateral en ancho
+        self.assertRegex(css, r'\.shell \{[^}]*grid-template-columns: 6\.5rem')  # barra lateral estrecha en ancho
         self.assertRegex(css, r'@media \(max-width: 44rem\) \{[^@]*?\bnav \{[^}]*flex-direction: row')  # fila superior en estrecho
-        self.assertRegex(css, r'\.content \{[^}]*max-width: 60rem')
+        self.assertNotRegex(css, r'\.content \{[^}]*max-width')  # la columna toma el ancho natural de main
+        self.assertRegex(css, r'\nmain \{[^}]*max-width: 46rem')
+        self.assertNotRegex(css, r'(body|main) \{[^}]*min-height')  # sin altura mínima: la ventana puede ajustarse
+        self.assertIn('const FIT_REM = 46;', script)  # mismo ancho que main en el CSS
+        self.assertIn('(display-mode: ', script)
+        self.assertIn('window.resizeTo(width, height)', script)
+        self.assertNotRegex(script, r"addEventListener\('resize'")  # no reacciona a su propio resize
 
     @unittest.skipUnless(shutil.which('node'), 'node no está instalado')
     def test_focus_notice_and_scroll_behave_on_route_change_login_and_actions(self):
@@ -1077,13 +1083,13 @@ class StaticAssetTests(unittest.TestCase):
             for first, second in ui_pairs:
                 self.assertGreaterEqual(self._contrast(palette[first], palette[second]), 3.0, f'{scheme}: {first}/{second}')
 
-    def test_the_windows_launcher_opens_the_app_window_at_960_by_760_and_stays_crlf_ascii(self):
+    def test_the_windows_launcher_opens_the_app_window_at_640_by_680_and_stays_crlf_ascii(self):
         raw = (ROOT / 'windows/ai-team-web.cmd').read_bytes()
         raw.decode('ascii')
         self.assertNotIn(b'\n', raw.replace(b'\r\n', b''))
         lines = [line for line in raw.decode().split('\r\n') if '--app=%URL%' in line]
         self.assertEqual(len(lines), 1)
-        self.assertIn('--window-size=960,760', lines[0])
+        self.assertIn('--window-size=640,680', lines[0])
 
 
 class ProcessTests(unittest.TestCase):

@@ -61,6 +61,7 @@
     if (node) {
       node.textContent = notice.text;
       node.className = notice.error ? 'error' : '';
+      scheduleFit();
     }
   };
 
@@ -248,6 +249,7 @@
     app.replaceChildren(header, el('div', { class: 'shell' }, nav,
       el('div', { class: 'content' }, el('h2', { id: 'page-heading', tabindex: -1, text: route.agent ? route.agent.name : pageNames()[route.page] }),
         el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }), ...pageContent(route))));
+    scheduleFit();
     if (changed) {
       window.scrollTo(0, 0);
       const heading = document.getElementById('page-heading');
@@ -258,6 +260,24 @@
     if (target) target.focus();
   };
   window.addEventListener('hashchange', () => render());
+
+  // Como ventana de aplicación (--app / standalone) la ventana se ajusta al contenido; en una pestaña normal no hace nada.
+  // Solo se llama tras pintar (nunca desde un evento resize), así que ajustarse a sí misma no provoca bucle.
+  const FIT_REM = 46;
+  let fitTimer = null;
+  const fitWindow = () => {
+    try {
+      const asApp = typeof window.matchMedia === 'function' && ['standalone', 'minimal-ui', 'window-controls-overlay'].some((mode) => window.matchMedia('(display-mode: ' + mode + ')').matches);
+      if (!asApp || typeof window.resizeTo !== 'function') return;
+      const rem = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+      const chromeW = window.outerWidth - window.innerWidth;
+      const chromeH = window.outerHeight - window.innerHeight;
+      const width = Math.round(Math.min(FIT_REM * rem, window.screen.availWidth) + chromeW);
+      const height = Math.round(Math.min(app.getBoundingClientRect().height, window.screen.availHeight * 0.9) + chromeH);
+      if (Math.abs(width - window.outerWidth) > 8 || Math.abs(height - window.outerHeight) > 8) window.resizeTo(width, height);
+    } catch (error) { /* sin permiso para redimensionar: la ventana queda como está */ }
+  };
+  const scheduleFit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitWindow, 120); };
 
   function showLogin(message) {
     session += 1;
@@ -281,6 +301,7 @@
       el('p', { class: 'muted', text: tr('Escribe el código que mostró ai-team web start en la terminal.') }),
       message ? el('p', { role: 'alert', text: message }) : null,
       input, el('button', { type: 'submit', text: tr('Entrar') })));
+    scheduleFit();
     input.focus();
   }
 
