@@ -1,20 +1,74 @@
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-body { margin: 0; background: Canvas; color: CanvasText; }
-main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
-h1 { font-size: 1.4rem; margin: 0; }
-h2 { font-size: 1.05rem; margin: 1.5rem 0 0.5rem; }
-header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
-.bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.muted { color: GrayText; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }
-.row .grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-button, select, input { font: inherit; color: inherit; background: ButtonFace; border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas); border-radius: 0.4rem; padding: 0.3rem 0.7rem; }
+/* Aspecto cercano al panel QML: una columna estrecha y centrada, tarjetas, filas de una línea e interruptores.
+   Solo colores del sistema (Canvas, AccentColor…) y color-mix: sigue el tema claro/oscuro sin literales. */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fg: CanvasText;
+  --bg: Canvas;
+  --accent: AccentColor;
+  --on-accent: AccentColorText;
+  --muted: color-mix(in srgb, CanvasText 60%, Canvas);
+  --card: color-mix(in srgb, CanvasText 5%, Canvas);
+  --line: color-mix(in srgb, CanvasText 14%, Canvas);
+  --control: color-mix(in srgb, CanvasText 9%, Canvas);
+  --control-hover: color-mix(in srgb, CanvasText 16%, Canvas);
+  --notice: color-mix(in srgb, AccentColor 18%, Canvas);
+  --danger: color-mix(in srgb, red 26%, Canvas);
+  --radius: 0.75rem;
+  --radius-small: 0.5rem;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-size: 0.95rem; line-height: 1.35; }
+main { max-width: 29rem; margin: 0 auto; padding: 1rem 0.9rem 2.5rem; }
+h1 { font-size: 1.25rem; font-weight: 650; margin: 0; }
+h2 { font-size: 0.78rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; padding: 0.8rem 0 0.35rem; }
+p { margin: 0.4rem 0; }
+.muted { color: var(--muted); font-size: 0.85em; }
+
+/* Cabecera de estado */
+header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.bar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; border-radius: var(--radius-small); background: var(--notice); }
+#status:empty { display: none; }
+#status.error { background: var(--danger); }
+
+/* Tarjetas y filas */
+section { margin: 0.9rem 0; padding: 0 0.9rem 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
+h2 + .row { border-top: 0; }
+.row .grow { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+
+/* Controles */
+button, select, input { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--line); border-radius: var(--radius-small); padding: 0.3rem 0.75rem; }
 button { cursor: pointer; }
-button:disabled { opacity: 0.5; cursor: default; }
-button[aria-pressed="true"] { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid AccentColor; outline-offset: 2px; }
-progress { width: 6rem; }
-#status { margin: 0.75rem 0; min-height: 1.4rem; padding: 0.3rem 0.6rem; border-radius: 0.4rem; background: color-mix(in srgb, CanvasText 8%, Canvas); }
-#status.error { background: color-mix(in srgb, Mark 40%, Canvas); }
-.login { max-width: 22rem; margin: 4rem auto; display: flex; flex-direction: column; gap: 0.75rem; }
-.login input { font-size: 1.4rem; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; }
+button:hover:not(:disabled) { background: var(--control-hover); }
+button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
+input[type="number"] { width: 4.5rem; }
+input[type="checkbox"] { accent-color: var(--accent); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+progress { width: 5.5rem; vertical-align: middle; accent-color: var(--accent); }
+
+/* Interruptor: el botón aria-pressed suelto es una píldora que se tiñe al activarse */
+.row > button[aria-pressed] { border-radius: 999px; padding: 0.25rem 0.85rem; }
+button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+
+/* Botones segmentados: opciones unidas en un solo bloque */
+.row > .bar { gap: 0; flex-wrap: nowrap; }
+.row > .bar button { border-radius: 0; margin-left: -1px; }
+.row > .bar button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); margin-left: 0; }
+.row > .bar button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
+.row > .bar button:focus-visible { position: relative; z-index: 1; }
+
+/* Acceso */
+.login { max-width: 22rem; margin: 4rem auto; padding: 1.4rem 1.2rem; display: flex; flex-direction: column; gap: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.login input { font-size: 1.4rem; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; padding: 0.5rem; }
+.login button[type="submit"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); padding: 0.5rem; }
+
+@media (max-width: 30rem) {
+  main { padding: 0.6rem 0.5rem 2rem; }
+  .login { margin: 1.5rem 0.5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button, select, input { transition: background-color 0.12s, opacity 0.12s; }
+}
