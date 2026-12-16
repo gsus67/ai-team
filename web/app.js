@@ -10,6 +10,7 @@
   let preview = null;
   let selectedBackup = '';
   let pending = false;
+  let session = 0;  // cambia al cerrarse la sesión: las respuestas en vuelo de la anterior se descartan
   let notice = { text: '', error: false };
 
   const tr = (source, values) => {
@@ -60,6 +61,7 @@
     if (node) {
       node.textContent = notice.text;
       node.className = notice.error ? 'error' : '';
+      scheduleFit();
     }
   };
 
@@ -68,12 +70,15 @@
     pending = true;
     say(tr('Aplicando…'));
     render();
+    const mine = session;
     const { status, data } = await api('/api/action', { action, params: params || {} });
     pending = false;
+    if (mine !== session) return;
     if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
     if (data.state) state = data.state;
     const languageChanged = action === 'set-language' && data.ok;
     if (languageChanged) await loadTable();  // textos fijos, etiquetas de papel y mensajes pasan al idioma nuevo
+    if (mine !== session) return;
     if (after && data.ok) after(data);
     say(data.ok ? (languageChanged ? tr('Hecho.') : (data.message || tr('Hecho.'))) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
     render();
@@ -81,7 +86,8 @@
 
   const toggle = (on, label, handler) => el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: pending, text: label, on: { click: handler } });
 
-  const section = (title, ...rows) => el('section', {}, el('h2', { text: title }), ...rows);
+  // Sin título (null) la sección no repite el encabezado de página; los h2 de sección no son enfocables.
+  const section = (title, ...rows) => el('section', {}, title ? el('h2', { text: title }) : null, ...rows);
   // Etiqueta a la izquierda (.grow) y todos los controles juntos en un .ctl alineado a la derecha, con la misma altura.
   const grow = (title, detail) => el('div', { class: 'grow' }, el('div', { text: title }), detail ? el('div', { class: 'muted', text: detail }) : null);
   const row = (label, ...cells) => {
@@ -95,14 +101,41 @@
   const segmented = (options, current, onPick) => el('span', { class: 'bar' },
     ...options.map(([value, label]) => el('button', { type: 'button', disabled: pending, 'aria-pressed': value === current ? 'true' : 'false', text: label, on: { click: () => onPick(value) } })));
 
+  const badge = (kind, text) => el('span', { class: 'badge ' + kind, text });
+  // El estado va siempre con texto (no solo color): instalado y conexión del perfil.
+  const agentBadges = (agent) => [
+    agent.installation === 'installed' ? badge('ok', tr('Instalado')) : badge('warn', tr('No instalado')),
+    { ready: () => badge('ok', tr('Conectado')), pending: () => badge('warn', tr('Pendiente')), error: () => badge('bad', tr('Error')) }[agent.setupState]?.()];
+  const agentName = (agent) => el('div', { class: 'grow' }, el('a', { href: '#ajustes/' + encodeURIComponent(agent.id), text: agent.name }),
+    agent.version ? el('div', { class: 'muted', text: agent.version }) : null);
+  const agentToggle = (agent) => toggle(agent.enabled, agent.enabled ? tr('Seleccionado') : tr('No seleccionado'), () => act('set-agent', { agent: agent.id, enabled: !agent.enabled }));
+
   const agentsSection = () => section(tr('Agentes'),
-    ...state.agents.map((agent) => row(
-      grow(agent.name, agent.installation === 'installed' ? tr('Instalado') + (agent.version ? ' · ' + agent.version : '') : tr('No instalado')),
-      toggle(agent.enabled, agent.enabled ? tr('Seleccionado') : tr('No seleccionado'), () => act('set-agent', { agent: agent.id, enabled: !agent.enabled })))),
+    ...state.agents.map((agent) => row(agentName(agent), ...agentBadges(agent), agentToggle(agent))),
     row(grow(tr('Predeterminado'), state.launcher.detail),
       el('select', { 'aria-label': tr('Predeterminado'), disabled: pending, on: { change: (event) => act('set-default-agent', { agent: event.target.value }) } },
         el('option', { value: 'none', text: tr('Ninguno'), selected: !state.launcher.defaultAgent }),
         ...state.agents.filter((agent) => agent.enabled).map((agent) => el('option', { value: agent.id, text: agent.name, selected: agent.id === state.launcher.defaultAgent })))));
+
+  // Páginas de agente: viven dentro de Ajustes (#ajustes/<id>, con el id tomado de la lista del estado).
+  const agentLinks = () => section(tr('Agentes'), ...state.agents.map((agent) => row(agentName(agent), ...agentBadges(agent))));
+
+  const agentPage = (agent) => [
+    el('p', {}, el('a', { href: '#ajustes', text: tr('Volver a Ajustes') })),
+    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)),
+      ...state.components.map((component) => {
+        const target = (component.targets || []).find((item) => item.agent === agent.id);
+        const issue = (agent.setupIssues || []).find((item) => item.component === component.id);
+        const mark = target && target.failed ? badge('bad', tr('Error')) : target && target.blocked ? badge('bad', tr('Bloqueado'))
+          : issue ? badge('warn', tr('Pendiente')) : !target || !target.enabled ? null : badge('ok', tr('Conectado'));
+        return row(grow(component.name, (issue && issue.detail) || (target && target.detail)), mark);
+      }),
+      // Una incidencia ya mostrada en la fila de su componente no se repite; solo lo no cubierto (p. ej. el equipo).
+      ...(agent.setupIssues || []).filter((issue) => !state.components.some((item) => item.id === issue.component))
+        .map((issue) => row(grow(issue.component === 'team' ? tr('Equipo') : issue.component, issue.detail), badge('warn', tr('Pendiente')))))];
+
+  const goalsSection = () => section(tr('Objetivos'),
+    ...state.goals.map((goal) => row(grow(goal.name, goal.line), goal.state === 'ok' ? badge('ok', tr('Activada')) : goal.state === 'pending' ? badge('warn', tr('Pendiente')) : goal.state === 'warning' ? badge('warn', tr('Aviso')) : null)));
 
   const componentsSection = () => section(tr('Funciones'),
     ...state.components.map((component) => row(
@@ -114,7 +147,7 @@
     const guard = state.team.usageGuard || { enabled: true, percent: 90 };
     const percent = el('input', { type: 'number', min: 50, max: 99, value: guard.percent, 'aria-label': tr('Porcentaje'), disabled: pending });
     const roles = Object.entries(state.team.roles || {});
-    return section(tr('Equipo'),
+    return section(null,
       row(grow(tr('Flujo GitHub por tarea')), toggle(state.team.githubFlow, state.team.githubFlow ? tr('Activada') : tr('Desactivada'), () => act('team-github', { enabled: !state.team.githubFlow }))),
       row(grow(tr('Programar 2')), toggle(state.team.secondCoder, state.team.secondCoder ? tr('Activada') : tr('Desactivada'), () => act('team-second-coder', { enabled: !state.team.secondCoder }))),
       row(grow(tr('Límite de consumo')), toggle(guard.enabled, guard.enabled ? tr('Activada') : tr('Desactivada'), () => act('usage-guard', { enabled: !guard.enabled, percent: guard.percent })),
@@ -127,7 +160,7 @@
   const meter = (label, value) => value === null || value === undefined ? null : el('div', { class: 'meter' },
     el('span', { class: 'muted', text: label }), el('progress', { max: 100, value, 'aria-label': label }), el('span', { class: 'pct', text: Math.round(value) + ' %' }));
 
-  const usageSection = () => section(tr('Consumo'),
+  const usageSection = () => section(null,
     ...(state.usage.length ? state.usage.map((usage) => {
       const meters = [meter(tr('5 h'), usage.five), meter(tr('Semanal'), usage.weekly)].filter(Boolean);
       return el('div', { class: 'row' }, grow(usage.name, usage.tier), meters.length ? el('div', { class: 'meters' }, ...meters) : null);
@@ -139,7 +172,7 @@
     const names = backups.map((name) => el('option', { value: name, text: name, selected: name === selectedBackup }));
     const chosen = selectedBackup || backups[0] || '';
     const confirm = el('input', { type: 'checkbox', id: 'confirm-restore', disabled: pending || !preview });
-    return section(tr('Memoria'),
+    return section(null,
       row(grow(tr('Respaldos automáticos'), state.memory.timer && state.memory.timer.detail), toggle(Boolean(settings.enabled), settings.enabled ? tr('Activada') : tr('Desactivada'), () => act('memory-schedule', { enabled: !settings.enabled }))),
       row(grow(tr('Proyectos con memoria'), String(state.memory.projectCount)), action(tr('Crear respaldo ahora'), 'memory-backup'), action(tr('Comprobar memoria'), 'memory-doctor')),
       row(grow(tr('Restaurar desde un respaldo'), backups.length ? tr('Solo se añaden memorias nuevas; nada se sobrescribe.') : tr('No hay respaldos en el destino configurado.')),
@@ -162,27 +195,114 @@
     row(segmented([['system', tr('Sistema')], ['es', 'Español'], ['en', 'English']], state.languagePreference, (language) => act('set-language', { language }))));
 
   const refresh = async () => {
+    const mine = session;
     const [stateReply, backupReply] = await Promise.all([api('/api/state'), api('/api/backups')]);
+    if (mine !== session) return;
     if (stateReply.status === 401) return showLogin();
     if (stateReply.data.ok) state = stateReply.data.state;
     backups = backupReply.data.ok ? backupReply.data.backups : [];
     render();
   };
 
+  // Rutas de lista cerrada: la parte tras # solo se compara con estas páginas y con los ids de agente del estado.
+  const PAGES = ['portada', 'equipo', 'consumo', 'memoria', 'ajustes'];
+  const pageNames = () => ({ portada: tr('Portada'), equipo: tr('Equipo'), consumo: tr('Consumo'), memoria: tr('Memoria'), ajustes: tr('Ajustes') });
+  const currentRoute = () => {
+    let hash = '';
+    try { hash = decodeURIComponent(location.hash.slice(1)); } catch (error) { hash = ''; }
+    const [name, sub] = hash.split('/');
+    const page = PAGES.includes(name) ? name : PAGES[0];
+    return { page, agent: page === 'ajustes' && state.agents.find((agent) => agent.id === sub) || null };
+  };
+
+  const pageContent = (route) => {
+    if (route.page === 'equipo') return [teamSection()];
+    if (route.page === 'consumo') return [usageSection()];
+    if (route.page === 'memoria') return [memorySection()];
+    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), maintenanceSection(), languageSection()];
+    return [el('p', { class: 'muted', text: state.summary && state.summary.text }), goalsSection(), agentsSection()];
+  };
+
+  // El foco sobrevive al repintado de la misma página (enlaces de navegación por id, el resto por posición);
+  // al cambiar de página (o entrar) pasa al encabezado de la nueva, y los avisos anteriores se descartan.
+  let focus = null;
+  let paintedKey = null;
+  const focusables = () => [...app.querySelectorAll('a[href], button, select, input')];
+
   const render = () => {
     if (!state) return;
+    const route = currentRoute();
+    const key = route.page + '/' + (route.agent ? route.agent.id : '');
+    const changed = key !== paintedKey;
+    const index = focusables().indexOf(document.activeElement);
+    const onHeading = document.activeElement.id === 'page-heading';
+    focus = changed ? null : onHeading ? { id: 'page-heading' } : index >= 0 ? { id: document.activeElement.id, index } : focus;
+    if (changed) notice = { text: '', error: false };
+    paintedKey = key;
     document.documentElement.lang = state.language;
+    document.title = 'AI Team · ' + (route.agent ? route.agent.name : pageNames()[route.page]);
     const header = el('header', {}, el('h1', { text: 'AI Team' }),
       el('span', { class: 'bar' },
         el('span', { class: 'muted', text: state.pluginVersion }),
         el('button', { type: 'button', disabled: pending, text: tr('Actualizar vista'), on: { click: () => refresh() } }),
         el('button', { type: 'button', text: tr('Salir'), on: { click: async () => { await api('/api/logout', {}); csrf = null; showLogin(); } } })));
-    app.replaceChildren(header, el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }),
-      el('p', { class: 'muted', text: state.summary && state.summary.text }), agentsSection(), componentsSection(), teamSection(), usageSection(), memorySection(), maintenanceSection(), languageSection());
+    const nav = el('nav', { 'aria-label': tr('Navegación') }, ...PAGES.map((page) => el('a', { id: 'nav-' + page, href: '#' + page, 'aria-current': route.page === page ? 'page' : false, text: pageNames()[page] })));
+    app.replaceChildren(header, el('div', { class: 'shell' }, nav,
+      el('div', { class: 'content' }, el('h2', { id: 'page-heading', tabindex: -1, text: route.agent ? route.agent.name : pageNames()[route.page] }),
+        el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }), ...pageContent(route))));
+    scheduleFit();
+    if (changed) {
+      window.scrollTo(0, 0);
+      const heading = document.getElementById('page-heading');
+      if (heading) heading.focus();
+      return;
+    }
+    const target = focus && (focus.id ? document.getElementById(focus.id) : focusables()[focus.index]);
+    if (target) target.focus();
   };
+  window.addEventListener('hashchange', () => render());
+
+  // Como ventana de aplicación (--app / standalone) la ventana se ajusta al contenido; en una pestaña normal no hace nada.
+  // Solo se llama tras pintar (nunca desde un evento resize), así que ajustarse a sí misma no provoca bucle.
+  // Dos pasos únicos: primero el ancho y, tras el reflow, el alto (el texto ajusta de línea según el ancho).
+  // Si el tamaño actual ya no es el que aplicó la última vez, la persona cambió la ventana a mano y no se toca.
+  // Con zoom o pantalla escalada (devicePixelRatio distinto de 1) el marco (px de pantalla) y el contenido (px CSS)
+  // no se pueden sumar sin error, y reajustar haría crecer la ventana en cada pintado: no se ajusta.
+  const FIT_REM = 46;
+  const FIT_TOLERANCE = 8;
+  let fitTimer = null;
+  let lastFit = null;
+  const fitWindow = () => {
+    try {
+      const asApp = typeof window.matchMedia === 'function' && ['standalone', 'minimal-ui', 'window-controls-overlay'].some((mode) => window.matchMedia('(display-mode: ' + mode + ')').matches);
+      if (!asApp || typeof window.resizeTo !== 'function' || (window.devicePixelRatio || 1) !== 1) return;
+      const userResized = () => lastFit !== null && (Math.abs(window.outerWidth - lastFit.width) > FIT_TOLERANCE || Math.abs(window.outerHeight - lastFit.height) > FIT_TOLERANCE);
+      if (userResized()) return;
+      const fitHeight = () => {
+        try {
+          if (userResized()) return;
+          const height = Math.round(Math.min(app.getBoundingClientRect().height, window.screen.availHeight * 0.9) + window.outerHeight - window.innerHeight);
+          if (Math.abs(height - window.outerHeight) <= FIT_TOLERANCE) return;
+          lastFit = { width: window.outerWidth, height };
+          window.resizeTo(window.outerWidth, height);
+        } catch (error) { /* sin permiso para redimensionar: la ventana queda como está */ }
+      };
+      const rem = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+      const width = Math.round(Math.min(FIT_REM * rem, window.screen.availWidth) + window.outerWidth - window.innerWidth);
+      if (Math.abs(width - window.outerWidth) <= FIT_TOLERANCE) return fitHeight();
+      lastFit = { width, height: window.outerHeight };
+      window.resizeTo(width, window.outerHeight);
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(fitHeight);
+      else setTimeout(fitHeight, 16);
+    } catch (error) { /* sin permiso para redimensionar: la ventana queda como está */ }
+  };
+  const scheduleFit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitWindow, 120); };
 
   function showLogin(message) {
+    session += 1;
     state = null;
+    focus = null;
+    paintedKey = null;
     const input = el('input', { id: 'code', type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 12, 'aria-label': tr('Código de acceso') });
     const submit = async (event) => {
       event.preventDefault();
@@ -200,6 +320,7 @@
       el('p', { class: 'muted', text: tr('Escribe el código que mostró ai-team web start en la terminal.') }),
       message ? el('p', { role: 'alert', text: message }) : null,
       input, el('button', { type: 'submit', text: tr('Entrar') })));
+    scheduleFit();
     input.focus();
   }
 
