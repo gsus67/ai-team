@@ -38,7 +38,7 @@ swayshellctl module install /tmp/ai-team --enable --yes
 
 ## Instalación independiente (sin escritorio)
 
-En Fedora, Debian, Ubuntu o WSL2 no necesitas Omarchy ni Swayshell: clona el repositorio y usa la CLI y la interfaz web local. Requiere Python 3 (Node y mise solo al activar la memoria).
+En Fedora, Debian, Ubuntu o WSL2 no necesitas Omarchy ni Swayshell: clona el repositorio y usa la CLI y la interfaz web local. Requiere Python 3.11+ (Node y mise solo al activar la memoria) y un navegador moderno para la interfaz web (Internet Explorer 11 no es compatible: la interfaz usa ES6).
 
 ```sh
 git clone https://github.com/gsus67/omarchy-ai-team.git
@@ -79,14 +79,32 @@ bin/ai-team web stop      # revoca todas las sesiones; no queda ningún proceso
 
 Apagada por defecto y sin servicio residente: `start` lanza un único proceso que escucha solo en `127.0.0.1`, en un puerto libre, y se cierra tras 30 minutos sin uso (o si el código caduca sin usarse). El código se muestra una vez en la terminal y viaja por la entrada estándar del proceso hijo, nunca por argv, URL ni registros; sirve una vez, admite 5 intentos y dura 10 minutos. La sesión es aleatoria, vive en memoria, va en una cookie `HttpOnly; SameSite=Strict` y cada POST con sesión lleva un token CSRF (`/api/login` aún no tiene sesión y exige Host, Origin y el código de un solo uso). Host y Origin se comprueban contra una lista exacta, no hay CORS y la página lleva una CSP estricta (sin código en línea, sin CDN, sin telemetría). Es un cliente fino de `harness.py`: cada cambio lo escriben los mismos subcomandos que usan la CLI y el panel, así que los tres muestran el mismo estado. No abre terminales, no inicia sesión de cuentas, no acepta rutas libres ni cambia el destino de las copias; restaurar exige el token de la vista previa y una confirmación explícita. Sin sudo ni cambios de cortafuegos.
 
-## Windows 11 + WSL2 (no verificado)
+## Windows (WSL2)
 
-Se trata como un host Linux con web + CLI. **No verificado:** no se ha probado en una instalación real de WSL2, y `status` informa siempre `verified: false`. `status` solo detecta e informa, nunca cambia nada: kernel WSL o `WSL_DISTRO_NAME`/`WSL_INTEROP`, systemd activo (`/run/systemd/system`), D-Bus de sesión, llavero (`secret-tool`/`gnome-keyring`), navegador (`wslview`, luego `cmd.exe`, luego `xdg-open`) y datos bajo `/mnt/c`.
+La forma más fácil y segura de usar `ai-team web` en Windows es WSL2 más un navegador moderno (Edge, Chrome o Firefox). No hay Python nativo de Windows: el backend necesita Linux (`fcntl`). Internet Explorer 11 no es compatible (la interfaz usa ES6).
 
-- `ai-team web open` abre el navegador de Windows con `wslview` o `cmd.exe` si existen; si no, imprime la dirección (Windows alcanza el loopback de WSL mediante el reenvío de localhost).
-- Mantén `HOME` y los directorios XDG en el sistema de archivos de Linux, no bajo `/mnt/c`.
+1. En PowerShell **como administrador** (Windows 10 build 19041+ o Windows 11): `wsl --install -d Ubuntu-24.04` y reinicia Windows. Abre Ubuntu una vez y completa su primer arranque (crea tu usuario de Linux) antes de clonar: el usuario predeterminado de la distro instalada es el que se crea entonces, y `ai-team` debe estar en el `PATH` de ese usuario. AI Team requiere Python 3.11+: Ubuntu 24.04 trae 3.12, mientras que Ubuntu 22.04 trae 3.10 y no basta. Compruébalo con `python3 --version`.
+2. Dentro de Ubuntu, en tu home de Linux (no bajo `/mnt/c`), instala AI Team como en [Instalación independiente](#instalación-independiente-sin-escritorio) (necesita `git`) y enlázalo en tu `PATH`:
+
+   ```sh
+   cd ~
+   git clone https://github.com/gsus67/omarchy-ai-team.git
+   mkdir -p ~/.local/bin && ln -s "$PWD/omarchy-ai-team/bin/ai-team" ~/.local/bin/ai-team
+   ```
+
+   En Ubuntu, `~/.local/bin` entra en el `PATH` de las nuevas sesiones de login una vez que existe; abre después una terminal de Ubuntu nueva.
+3. Ejecuta `ai-team web open` y abre la dirección que muestra en Edge, Chrome o Firefox de Windows. Introduce el código de un solo uso que aparece en la terminal. Al terminar, ejecuta `ai-team web stop`.
+
+Atajo opcional: [`windows/ai-team-web.cmd`](windows/ai-team-web.cmd) (cópialo desde el clon, no descargues el archivo «raw»: debe conservar sus saltos de línea CRLF). Ejecuta `ai-team web open` en WSL, muestra la dirección y, si arranca el servidor, el código de un solo uso (si el servidor ya corre, `web open` indica cómo obtener otro código) y hace `pause`; pasa el nombre de una distro como primer argumento (`ai-team-web.cmd Ubuntu-24.04`) o ninguno para la distro predeterminada de WSL. No guarda credenciales, no pide elevación y no escribe archivos. Cierra después la interfaz con `wsl -d <distro> -- bash -lc "ai-team web stop"`.
+
+La interfaz web escucha solo en `127.0.0.1` (Windows alcanza el loopback de WSL mediante el reenvío de localhost). AI Team nunca edita el Firewall de Windows ni `.wslconfig` y nunca usa `sudo`. WSL2 puede apagar la distro por inactividad (`instanceIdleTimeout`, unos 15 s) y el `.cmd` termina su sesión `wsl.exe` al acabar; en la prueba no se observó apagado en los 90 s posteriores a cerrar el `.cmd` (el servidor siguió respondiendo y la distro siguió «Running»; periodos más largos no verificados). Si la interfaz web deja de responder, vuelve a ejecutar `ai-team web open`.
+
+**Verificado** en Windows 10 LTSC 2021 (build 19044), WSL2, Ubuntu 22.04 con Python 3.11 instalado aparte (`python3.11` + `git`, no el `python3` de serie): `ai-team web open` sirvió en `127.0.0.1` y Edge en Windows entró con el código de un solo uso (probado por separado en la misma VM con un `web open` real: la página de acceso con el código y la interfaz renderizada en Edge, y un botón respondió); el atajo `windows/ai-team-web.cmd` (ejecutado con `cmd /c`, sin argumento) muestra la dirección, el código cuando arranca el servidor y el aviso de cierre, y su camino de error (`ai-team` no encontrado) muestra el ERROR y hace pausa; tras cerrar el `.cmd` y esperar 90 s el servidor seguía respondiendo (health 200 desde Windows) y la distro seguía «Running», así que no se observó apagado con el servidor en segundo plano. Matices: el script de sustitución de `ai-team` solo fijaba `HOME`/XDG temporales y Python 3.11 y lanzaba el `bin/ai-team web open` real del repositorio (el código real del backend), así que no fue una instalación siguiendo los pasos del README; sin `/etc/wsl.conf` el usuario predeterminado de `wsl` era root y `ai-team` no estaba en su `PATH`.
+
+**No verificado:** los pasos de clonado/enlace del README, la ruta recomendada con Ubuntu 24.04, Windows 11, Windows 10 que no sea LTSC, `wsl --install`, el argumento de distro del `.cmd`, el cierre con `wsl -d <distro> -- ... web stop`, Chrome y Firefox, la apertura automática del navegador, cerrar el `.cmd` con el servidor corriendo más de 90 s y el uso completo de todas las funciones. `status` informa siempre `verified: false` en WSL2. Solo detecta e informa, nunca cambia nada: kernel WSL o `WSL_DISTRO_NAME`/`WSL_INTEROP`, systemd activo (`/run/systemd/system`), D-Bus de sesión, llavero (`secret-tool`/`gnome-keyring`), navegador (`wslview`, luego `cmd.exe`, luego `xdg-open`) y datos bajo `/mnt/c`.
+
+- `ai-team web open` abre el navegador de Windows con `wslview` o `cmd.exe` si existen; si no, o si el lanzador falla, imprime la dirección.
 - Las copias programadas necesitan systemd (`systemd=true` en `/etc/wsl.conf`); el inicio de sesión de Nous necesita D-Bus y un llavero.
-- AI Team nunca edita el Firewall de Windows ni `.wslconfig` y nunca usa `sudo`.
 
 ## Plataformas
 
@@ -95,7 +113,7 @@ Se trata como un host Linux con web + CLI. **No verificado:** no se ha probado e
 | Fedora + SwayShell | Panel QML nativo (principal) + CLI + web | No verificado aquí |
 | Arch + Omarchy | Panel QML nativo + CLI + web | Compatible |
 | Fedora / Debian / Ubuntu | Web + CLI | `make check-core` en CI (se omite mientras el repositorio sea privado; aún no consta ejecución en verde) |
-| Windows 11 + WSL2 | Web + CLI | No verificado |
+| Windows 10/11 + WSL2 | Web + CLI | Windows 10 LTSC: interfaz web desde Edge y atajo `.cmd` (ejecutado con `cmd /c`); Windows 11 no verificado |
 
 ## Límites
 
