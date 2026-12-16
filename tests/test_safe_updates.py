@@ -12,6 +12,7 @@ import safe_updates as updates
 import runtime_guard
 import shared_memory
 import harness
+from host_shell import Host
 
 
 class SafeUpdatesTests(unittest.TestCase):
@@ -184,8 +185,20 @@ class SafeUpdatesTests(unittest.TestCase):
              patch.object(updates, 'memory_update') as memory:
             result = harness.update_runtimes(config, 'core'); memory.assert_not_called()
         self.assertEqual(result['updates'], [])
-        self.assertIn('Omarchy', result['updateErrors'][0])
+        self.assertEqual(result['updateErrors'], [])  # without a desktop host there is no plugin step
         self.assertFalse(config['memoryEnabled']); self.assertFalse(config['foreignPreference'])
+
+    def test_joint_update_reports_a_desktop_host_without_its_cli(self):
+        config = {'schemaVersion': 1, 'agents': {}, 'memoryEnabled': False}
+        for name in ('omarchy', 'swayshell'):
+            with self.subTest(host=name), \
+                 patch.object(shared_memory, 'inspect_runtime', return_value={'installed': False}), \
+                 patch.object(harness, 'status', return_value={'components': [{'id': 'superpowers', 'targets': []}]}), \
+                 patch.object(harness, 'mise_inventory', return_value=({}, '')), \
+                 patch.object(harness, 'detect', return_value=Host(name, None)):
+                result = harness.update_runtimes(config, 'core')
+                self.assertEqual(result['updates'], [])
+                self.assertIn('Plugin: no hay Omarchy ni Swayshell', result['updateErrors'][0])
 
     def test_joint_update_checks_the_plugin_last_with_a_timeout(self):
         config = {'schemaVersion': 1, 'agents': {}, 'memoryEnabled': False}

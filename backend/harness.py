@@ -23,7 +23,7 @@ import time
 import native_plugins
 import shared_memory
 import native_launcher
-from host_shell import detect, plugin_update_command, prepare_environment, shell_version
+from host_shell import detect, plugin_installed, plugin_update_command, prepare_environment, shell_version
 import wsl_host
 import context_policy
 import role_usage
@@ -194,7 +194,7 @@ def load_config():
     if type(value.get("launcherMenuEnabled", False)) is not bool:
         raise HarnessError(tr('La preferencia del menú debe ser un booleano explícito.'))
     if value.get('language', 'system') not in ('system', 'es', 'en'):
-        raise HarnessError(tr('El idioma del panel no es válido; se conserva la configuración.'))
+        raise HarnessError(tr('El idioma no es válido; se conserva la configuración.'))
     if 'usageWindowDays' in value and (type(value['usageWindowDays']) is not int or value['usageWindowDays'] not in usage_start.WINDOW_DAYS):
         raise HarnessError(tr('Ventana de medición inválida; elige 7 o 30 días.'))
     value.pop('lastSecurityAudit', None)
@@ -345,20 +345,24 @@ def agent_tool(agent, inventory):
     return tool
 
 
+def agent_inventory():
+    inventory, warning = mise_inventory()
+    if warning:
+        has_mise = shutil.which('mise')
+        raise HarnessError(warning if has_mise else agent_runtime.missing_mise())
+    return inventory
+
+
 def manage_agent_cli(agent, action):
     # Install/uninstall act on the shared CLI; they never create or touch a profile directory.
     if action == 'uninstall' and agent in PROFILE_DIRS:
         raise HarnessError(tr('La CLI se comparte con el perfil principal; desinstálala desde ese perfil.'))
-    inventory, warning = mise_inventory()
-    if warning:
-        raise HarnessError(warning)
+    inventory = agent_inventory()
     return agent_runtime.operate(CLI_NAME.get(agent, agent), action, inventory, detect_tool, mise_inventory)
 
 
 def manage_agent_runtime(agent, action):
-    inventory, warning = mise_inventory()
-    if warning:
-        raise HarnessError(warning)
+    inventory = agent_inventory()
     if agent in PROFILE_DIRS and not (Path.home() / PROFILE_DIRS[agent]).is_dir():
         raise HarnessError(tr('El perfil {profile} no existe; no se creará ni conectará una cuenta como efecto de instalar la CLI.', profile=agent))
     return agent_runtime.operate(CLI_NAME.get(agent, agent), action, inventory, detect_tool, mise_inventory)
@@ -526,7 +530,7 @@ def team_agent_changed(config, agents):
 
 
 def update_runtimes(config, choice):
-    results = []; errors = []
+    results = []; errors = []; plugin_skipped = False
     if choice in ("memory", "core"):
         try:
             installed = shared_memory.inspect_runtime()["installed"]
@@ -575,8 +579,11 @@ def update_runtimes(config, choice):
                 except (native_plugins.PluginError, OSError, ValueError, subprocess.SubprocessError) as error:
                     errors.append(f"{row['name']}: {error}")
         # Last: updating the plugin may rewrite this folder and reload the panel.
-        command = plugin_update_command(detect(which=shutil.which))
-        if command is None:
+        host = detect(which=shutil.which)
+        command = plugin_update_command(host)
+        if host.name == 'none' and not plugin_installed():
+            plugin_skipped = True  # No desktop host and no installed copy (e.g. a clone on WSL).
+        elif command is None:
             errors.append(str(tr('Plugin: no hay Omarchy ni Swayshell para comprobar la actualización.')))
         else:
             before = plugin_version()
@@ -591,7 +598,7 @@ def update_runtimes(config, choice):
             except (HarnessError, OSError, ValueError, subprocess.SubprocessError) as error:
                 errors.append(str(tr('Plugin: no se pudo comprobar la actualización ({error}).', error=error)))
     # Keep partial successes reviewable even when another component is blocked.
-    return {"updates": results, "updateErrors": errors}
+    return {"updates": results, "updateErrors": errors, **({"pluginSkipped": True} if plugin_skipped else {})}
 
 
 def failure(error, operation=None):
@@ -897,11 +904,15 @@ def _status(config=None, *, include_usage=True):
     launch_detail = (tr('Elige un perfil seleccionado para el botón Abrir predeterminado.') if not can_launch else
                      tr('Predeterminado: {nombre}. Ábrelo con su botón Abrir: usa una terminal de Windows.', nombre=chosen['name'])
                      if windows_terminal else
+                     tr('Predeterminado: {nombre}. Ábrelo desde tu terminal.', nombre=chosen['name'])
+                     if host.name == "none" else
                      tr('Predeterminado: {nombre}. Clic derecho en el icono abre su sesión nativa.', nombre=chosen['name']))
     host_detail = ("" if host.name != "none" else
-                   tr('Sin Omarchy ni Swayshell no hay panel; en WSL la interfaz web abre la IA en una terminal de Windows.')
+                   tr('En WSL, el botón Abrir de la interfaz web abre la IA en una terminal de Windows.')
                    if windows_terminal else
-                   tr('Host de escritorio no disponible: sin Omarchy ni Swayshell siguen funcionando la CLI, la memoria y los respaldos, pero no el panel ni abrir terminales.'))
+                   tr('En WSL faltan cmd.exe o wsl.exe en el PATH: no se puede abrir la terminal de Windows. La CLI, la memoria y los respaldos siguen funcionando.')
+                   if wsl["wsl"] else
+                   tr('Host de escritorio no disponible: la CLI, la memoria y los respaldos siguen funcionando, pero AI Team no puede abrir terminales.'))
     memory_info = memory_status(config)
     pi_agent = next((row for row in agents if row['id']=='pi'), {})
     catalog = config.get('agentCatalogs', {}).get('pi', {})
@@ -1487,6 +1498,8 @@ def _main(argv=None):
             message = tr('Actualizaciones comprobadas: {updated}. Ya en versión disponible: {value2}.', updated=updated, value2=len(operation['updates']) - updated)
             if updated:
                 message += tr(' Abre sesiones nuevas para cargar las mejoras. Las sesiones abiertas se conservan.')
+            if operation.get('pluginSkipped'):
+                message += ' ' + tr('AI Team no se actualiza desde aquí.')
             if operation["updateErrors"]:
                 print(json.dumps(i18n.localize({"ok": False, "error": "; ".join(operation["updateErrors"]), "message": message,
                                   "data": panel_snapshot(config), "operation": operation}, i18n.current_language()), ensure_ascii=False))

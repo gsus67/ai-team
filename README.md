@@ -38,7 +38,7 @@ swayshellctl module install /tmp/ai-team --enable --yes
 
 ## Standalone install (no desktop)
 
-On Fedora, Debian, Ubuntu or WSL2 you need no Omarchy or Swayshell: clone the repository and use the CLI and the local web UI. Requires Python 3.11+ (Node and mise only when you enable memory) and a modern browser for the web UI (Internet Explorer 11 is not supported: the UI uses ES6).
+On Fedora, Debian, Ubuntu or WSL2 you need no Omarchy or Swayshell: clone the repository and use the CLI and the local web UI. Requires Python 3.11+ (Node and mise only when you enable memory; mise also if AI Team is to install the agent CLIs, otherwise install them with their official method, and to install or update catalog utilities) and a modern browser for the web UI (Internet Explorer 11 is not supported: the UI uses ES6).
 
 ```sh
 git clone https://github.com/gsus67/omarchy-ai-team.git
