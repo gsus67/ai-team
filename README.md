@@ -81,27 +81,32 @@ Off by default and not a resident service: `start` launches one process that lis
 
 ## Windows (WSL2)
 
-The easiest and safest way to use `ai-team web` on Windows is WSL2 plus a modern browser (Edge, Chrome or Firefox). There is no native Windows Python build: the backend needs Linux (`fcntl`). Internet Explorer 11 is not supported (the UI uses ES6).
+The easiest way to use `ai-team web` on Windows is WSL2 plus the launcher [`windows/ai-team-web.cmd`](windows/ai-team-web.cmd): **double-click it** and it does the rest. There is no native Windows Python build: the backend needs Linux (`fcntl`). Internet Explorer 11 is not supported (the UI uses ES6).
 
-1. In PowerShell **as administrator** (Windows 10 build 19041+ or Windows 11): `wsl --install -d Ubuntu-24.04`, then restart Windows. Open Ubuntu once and finish its first start (create your Linux user) before cloning: the default user of the installed distro is the one created then, and `ai-team` must be in that user's `PATH`. AI Team needs Python 3.11+: Ubuntu 24.04 ships 3.12, while Ubuntu 22.04 ships 3.10 and is not enough. Check with `python3 --version`.
-2. Inside Ubuntu, in your Linux home (not under `/mnt/c`), install AI Team as in [Standalone install](#standalone-install-no-desktop) (needs `git`) and link it into your `PATH`:
+One-time requirements:
 
-   ```sh
-   cd ~
-   git clone https://github.com/gsus67/omarchy-ai-team.git
-   mkdir -p ~/.local/bin && ln -s "$PWD/omarchy-ai-team/bin/ai-team" ~/.local/bin/ai-team
-   ```
+1. Windows 10 version 2004 (build 19041) or later, or Windows 11, with WSL2 and a distro. In PowerShell **as administrator**: `wsl --install` (Ubuntu by default), restart Windows, open Ubuntu once and create your Linux user. The launcher cannot do this for you (it needs administrator rights).
+2. `python3` 3.11 or newer and `git` inside the distro. Ubuntu 24.04 ships Python 3.12; Ubuntu 22.04 ships 3.10 and is not enough (check with `python3 --version`). If something is missing the launcher prints the exact `sudo apt ...` command: run it yourself in Ubuntu; the launcher never runs `sudo`.
+3. Microsoft Edge (included in Windows 10/11) or Google Chrome.
 
-   `~/.local/bin` is in the `PATH` of new login shells on Ubuntu once it exists; open a new Ubuntu terminal afterwards.
-3. Run `ai-team web open` and open the printed address in Edge, Chrome or Firefox on Windows. Enter the single-use code shown in the terminal. When you finish, run `ai-team web stop`.
+Copy `ai-team-web.cmd` from the clone (not from a downloaded «raw» file: it must keep its CRLF line endings) to any folder or the Desktop and double-click it. It:
 
-Optional shortcut: [`windows/ai-team-web.cmd`](windows/ai-team-web.cmd) (copy it from the clone, not from a downloaded «raw» file: it must keep its CRLF line endings). It runs `ai-team web open` in WSL, shows the address and, when it starts the server, the single-use code (if the server is already running, `web open` says how to get another code), and `pause`s; pass a distro name as the first argument (`ai-team-web.cmd Ubuntu-24.04`) or none for the default WSL distro. It stores no credentials, asks for no elevation and writes no files. Close the web UI afterwards with `wsl -d <distro> -- bash -lc "ai-team web stop"`.
+- checks that `wsl.exe` and a distro exist; otherwise it explains what to do and waits;
+- if `ai-team` is not in the `PATH` inside WSL, installs it without root: `git clone` of this repository into `~/.local/share/ai-team` plus a symlink `~/.local/bin/ai-team`;
+- starts the server with `ai-team web start`, not `web open` (which would use the default Windows browser, possibly Internet Explorer 11). If a server was already running it restarts it, because the single-use code is only shown at startup;
+- opens the UI as an **application window**: `msedge.exe --app=<address>`, or `chrome.exe --app=<address>` if Edge is missing, or the default browser as a last resort (with a warning that Internet Explorer 11 does not work). It always passes its own browser profile (`--user-data-dir=%LOCALAPPDATA%\ai-team-web`, created on first run) so the app window opens even if Edge is already running and your own profile and cookies are not used;
+- shows the single-use code in the console and **copies it to the clipboard** (`clip.exe`, run from WSL so the code is not placed in any Windows command line): paste it (Ctrl+V) in the sign-in page; if the copy fails it says so and you type the code. The code works once, has 5 attempts and lasts 10 minutes; it never goes in the URL, a file or a log;
+- stays open and offers to stop the server (press Enter). If you just close the console, the server keeps running and stops by itself after 30 minutes without use. Stop it later with `ai-team-web.cmd stop`.
 
-The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through localhost forwarding). AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`. WSL2 may shut the distro down when idle (`instanceIdleTimeout`, about 15 s), and the `.cmd` ends its `wsl.exe` session when it finishes; in the test no shutdown was observed within 90 s after closing the `.cmd` (the server kept responding and the distro stayed «Running»; longer periods not verified). If the web UI stops responding, run `ai-team web open` again.
+Pass a distro name as the argument (`ai-team-web.cmd Ubuntu-24.04`, `ai-team-web.cmd stop Ubuntu-24.04`) or none for the default distro. It asks for no elevation, never uses `sudo` and edits neither Windows Firewall nor `.wslconfig`. The only things it creates are the install in WSL (if missing) and the browser profile folder above.
 
-**Verified** on Windows 10 LTSC 2021 (build 19044), WSL2, Ubuntu 22.04 with Python 3.11 installed separately (`python3.11` + `git`, not the stock `python3`): `ai-team web open` served on `127.0.0.1` and Edge on Windows signed in with the single-use code (tested separately on the same VM with a real `web open`: the sign-in page with the code and the rendered UI in Edge, and a button responded); the `windows/ai-team-web.cmd` shortcut (run with `cmd /c`, no argument) shows the address, the code when it starts the server, and the closing notice, and its error path (`ai-team` not found) shows the ERROR and pauses; after closing the `.cmd` and waiting 90 s the server still answered (health 200 from Windows) and the distro was still «Running», so no shutdown was observed with the server in the background. Caveats: the stand-in script for `ai-team` only set a temporary `HOME`/XDG and Python 3.11 and launched the repo's real `bin/ai-team web open` (the real backend code), so this was not an install following the README steps; without `/etc/wsl.conf` the default `wsl` user was root and `ai-team` was not in its `PATH`.
+Manual alternative, without the launcher: inside the distro, in your Linux home (not under `/mnt/c`), clone as in [Standalone install](#standalone-install-no-desktop), link `bin/ai-team` into `~/.local/bin` (`mkdir -p ~/.local/bin && ln -s "$PWD/omarchy-ai-team/bin/ai-team" ~/.local/bin/ai-team`), run `ai-team web open`, open the printed address in a modern browser, enter the code and finish with `ai-team web stop`.
 
-**Not verified:** the README clone/link steps, the recommended Ubuntu 24.04 route, Windows 11, Windows 10 other than LTSC, `wsl --install`, the `.cmd` distro argument, closing with `wsl -d <distro> -- ... web stop`, Chrome and Firefox, automatic browser opening, closing the `.cmd` with the server running for longer than 90 s, and full use of every feature. `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
+The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through localhost forwarding). WSL2 may shut the distro down when idle (`instanceIdleTimeout`, about 15 s); the launcher keeps its `wsl.exe` session open while the console waits, which is meant to keep the distro alive (not verified). If the web UI stops responding, run the launcher again.
+
+**Verified** on Linux only: the bash snippets of the launcher (syntax, `shellcheck`, and `start`/`stop` with a simulated `ai-team`, including code and address extraction). From an earlier test on Windows 10 LTSC 2021 (build 19044), WSL2, Ubuntu 22.04 with Python 3.11 installed separately: `ai-team web open` served on `127.0.0.1` and Edge on Windows signed in with the single-use code; a previous version of the shortcut that only ran `ai-team web open` showed its address and code, and 90 s after closing it the server still answered.
+
+**Not verified:** the current `ai-team-web.cmd` has not been run on Windows: cmd quoting of the bash snippets and of `for /f`, `wsl.exe -e bash -lc` argument passing, the automatic install in WSL (`git clone`, link), the missing `git`/Python/WSL messages, `--app` and `--user-data-dir` windows in Edge and Chrome (`--no-first-run` is a Chromium switch whose effect in Edge was not checked), the clipboard copy, the Internet Explorer fallback, `stop`, the distro argument, whether the server survives closing the console for long periods, Windows 11, Windows 10 other than LTSC, `wsl --install`, Firefox and full use of every feature. `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
 
 - `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address.
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
@@ -113,7 +118,7 @@ The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through l
 | Fedora + SwayShell | Native QML panel (main) + CLI + web | Not verified here |
 | Arch + Omarchy | Native QML panel + CLI + web | Compatible |
 | Fedora / Debian / Ubuntu | Web + CLI | `make check-core` in CI (skipped while the repository is private; no green run recorded yet) |
-| Windows 10/11 + WSL2 | Web + CLI | Windows 10 LTSC: web UI from Edge and `.cmd` shortcut (run with `cmd /c`); Windows 11 not verified |
+| Windows 10/11 + WSL2 | Web + CLI | Windows 10 LTSC: web UI from Edge (earlier test); the current `.cmd` launcher and Windows 11 not verified |
 
 ## Limits
 
