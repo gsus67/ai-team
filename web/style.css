@@ -1,7 +1,7 @@
 /* Aspecto cercano al panel QML: una columna estrecha y centrada, tarjetas, filas de una línea e interruptores.
-   Colores del sistema (Canvas, AccentColor…) y color-mix, más el rojo con nombre solo para el error:
-   sigue el tema claro/oscuro sin literales hexadecimales. Los valores por defecto sin color-mix/AccentColor
-   garantizan foco y estados visibles en navegadores que no los soporten. */
+   Colores del sistema (Canvas, AccentColor…), sin literales hexadecimales, y el rojo con nombre solo para el error.
+   Cada variable tiene un valor base sin color-mix/AccentColor y las mezclas van dentro de @supports:
+   foco, bordes y estados (aviso/error) siguen visibles en navegadores que no los soporten. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -10,14 +10,14 @@
   --accent: Highlight;
   --on-accent: HighlightText;
   --accent-hover: var(--accent);
-  --muted: color-mix(in srgb, CanvasText 60%, Canvas);
-  --card: color-mix(in srgb, CanvasText 5%, Canvas);
-  --line: color-mix(in srgb, CanvasText 14%, Canvas);
-  --control: color-mix(in srgb, CanvasText 9%, Canvas);
-  --control-hover: color-mix(in srgb, CanvasText 16%, Canvas);
+  --muted: GrayText;
+  --card: Canvas;
+  --line: GrayText;
+  --control: ButtonFace;
+  --control-hover: ButtonFace;
   --control-border: GrayText;
-  --notice: var(--control);
-  --danger: color-mix(in srgb, red 26%, Canvas);
+  --notice: ButtonFace;
+  --danger: Canvas;
   --radius: 0.75rem;
   --radius-small: 0.5rem;
 }
@@ -25,12 +25,20 @@
   :root { --accent: AccentColor; --on-accent: AccentColorText; }
 }
 @supports (color: color-mix(in srgb, red, blue)) {
-  :root { --control-border: color-mix(in srgb, CanvasText 40%, Canvas); }
+  :root {
+    --muted: color-mix(in srgb, CanvasText 60%, Canvas);
+    --card: color-mix(in srgb, CanvasText 5%, Canvas);
+    --line: color-mix(in srgb, CanvasText 14%, Canvas);
+    --control: color-mix(in srgb, CanvasText 9%, Canvas);
+    --control-hover: color-mix(in srgb, CanvasText 16%, Canvas);
+    --control-border: color-mix(in srgb, CanvasText 50%, Canvas);
+    --danger: color-mix(in srgb, red 26%, Canvas);
+  }
 }
 @supports (color: AccentColor) and (color: color-mix(in srgb, red, blue)) {
   :root {
     --notice: color-mix(in srgb, AccentColor 18%, Canvas);
-    --accent-hover: color-mix(in srgb, AccentColor 82%, CanvasText);
+    --accent-hover: color-mix(in srgb, AccentColor 82%, black);
   }
 }
 * { box-sizing: border-box; }
@@ -44,10 +52,10 @@ p { margin: 0.4rem 0; }
 /* Cabecera de estado */
 header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .bar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; min-height: 2.2rem; border-radius: var(--radius-small); background: var(--notice); }
+#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; min-height: 2.2rem; border: 1px solid transparent; border-radius: var(--radius-small); background: var(--notice); }
 #status:empty { background: transparent; }
-#status.error { background: var(--danger); }
-#status.error:empty { background: transparent; }
+#status.error { background: var(--danger); border-color: red; border-left-width: 0.35rem; }
+#status.error:empty { background: transparent; border-color: transparent; border-left-width: 1px; }
 
 /* Tarjetas y filas */
 section { margin: 0.9rem 0; padding: 0 0.9rem 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
