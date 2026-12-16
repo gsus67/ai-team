@@ -137,6 +137,14 @@ class WebOpenBrowser(unittest.TestCase):
         self.assertFalse(result)
         popen.assert_not_called()
 
+    def test_launch_failure_returns_false_instead_of_raising(self):
+        for error in (OSError(8, 'Exec format error'), FileNotFoundError('wslview')):
+            with self.subTest(error=error), \
+                    patch.object(web_local.wsl_host, 'detect', return_value={'wsl': True}), \
+                    patch.object(web_local.wsl_host, 'browser_command', return_value=['/usr/bin/wslview', self.URL]), \
+                    patch.object(web_local.subprocess, 'Popen', side_effect=error):
+                self.assertFalse(web_local.open_browser(self.URL))
+
 
 if __name__ == '__main__':
     unittest.main()
