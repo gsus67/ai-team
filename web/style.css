@@ -61,10 +61,10 @@ p { margin: 0.4rem 0; }
 /* Cabecera de estado */
 header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .bar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; min-height: 2.2rem; border: 1px solid transparent; border-radius: var(--radius-small); background: var(--notice); }
-#status:empty { background: transparent; }
+#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; border: 1px solid transparent; border-radius: var(--radius-small); background: var(--notice); }
 #status.error { background: var(--danger); border-color: var(--bad); border-left-width: 0.35rem; }
-#status.error:empty { background: transparent; border-color: transparent; border-left-width: 1px; }
+/* Sin aviso no ocupa alto (la región aria-live sigue en el árbol; el aviso se inserta con textContent). */
+#status:empty, #status.error:empty { margin: 0; padding: 0; min-height: 0; border: 0; background: none; }
 
 /* Navegación: barra lateral en ancho y fila superior en estrecho; la página actual lleva aria-current */
 .shell { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.8rem; align-items: start; margin-top: 0.7rem; }
@@ -74,6 +74,8 @@ nav a { padding: 0.45rem 0.6rem; border-radius: var(--radius-small); color: var(
 nav a:hover { background: var(--control-hover); }
 nav a[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 650; }
 a { color: var(--accent); }
+/* El h2 de página se enfoca por programa al entrar; no es un control, así que sin recuadro. */
+h2[tabindex="-1"]:focus { outline: none; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Insignias de estado: color, glifo y texto */
