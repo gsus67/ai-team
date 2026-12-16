@@ -61,7 +61,7 @@ if not defined BROWSER goto plain
 rem --user-data-dir: separate profile (one folder per browser), so --app opens its own window even if the
 rem browser is already running, and your own profile and cookies are not touched.
 for %%f in ("%BROWSER%") do set "BNAME=%%~nf"
-start "" "%BROWSER%" --app=%URL% --user-data-dir="%LOCALAPPDATA%\ai-team-web\%BNAME%" --no-first-run
+start "" "%BROWSER%" --app=%URL% --user-data-dir="%LOCALAPPDATA%\ai-team-web\%BNAME%" --no-first-run --window-size=960,760
 goto wait
 :plain
 echo.
