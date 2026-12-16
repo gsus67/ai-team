@@ -79,14 +79,32 @@ bin/ai-team web stop      # revokes every session; no process is left
 
 Off by default and not a resident service: `start` launches one process that listens only on `127.0.0.1` on a free port and closes itself after 30 minutes without use (or if the code expires unused). The code is shown once in the terminal and goes through the child's stdin, never argv, URLs or logs; it works once, has 5 attempts and lasts 10 minutes. The session is random, kept in memory, in an `HttpOnly; SameSite=Strict` cookie, with a CSRF token on every POST made with a session (`/api/login` has no session yet and requires Host, Origin and the single-use code instead). Host and Origin are checked against an exact list, there is no CORS, and the page ships with a strict CSP (no inline code, no CDN, no telemetry). It is a thin client of `harness.py`: every change is written by the same subcommands the CLI and the panel use, so all three show the same state. It does not open terminals, sign in accounts, take free paths or change the backup destination; restoring needs the preview token and an explicit confirmation. No sudo or firewall changes.
 
-## Windows 11 + WSL2 (not verified)
+## Windows (WSL2)
 
-Treated as a Linux host with web + CLI. **Not verified:** it has not been tested on a real WSL2 installation, and `status` always reports `verified: false` there. `status` only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
+The easiest and safest way to use `ai-team web` on Windows is WSL2 plus a modern browser (Edge, Chrome or Firefox). There is no native Windows Python build: the backend needs Linux (`fcntl`). Internet Explorer 11 is not supported (the UI uses ES6).
 
-- `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address (Windows reaches the WSL loopback through localhost forwarding).
-- Keep `HOME` and the XDG directories in the Linux file system, not under `/mnt/c`.
+1. In PowerShell **as administrator** (Windows 10 build 19041+ or Windows 11): `wsl --install -d Ubuntu-24.04`, then restart Windows. Open Ubuntu once and finish its first start (create your Linux user) before cloning: the default user of the installed distro is the one created then, and `ai-team` must be in that user's `PATH`. AI Team needs Python 3.11+: Ubuntu 24.04 ships 3.12, while Ubuntu 22.04 ships 3.10 and is not enough. Check with `python3 --version`.
+2. Inside Ubuntu, in your Linux home (not under `/mnt/c`), install AI Team as in [Standalone install](#standalone-install-no-desktop) (needs `git`) and link it into your `PATH`:
+
+   ```sh
+   cd ~
+   git clone https://github.com/gsus67/omarchy-ai-team.git
+   mkdir -p ~/.local/bin && ln -s "$PWD/omarchy-ai-team/bin/ai-team" ~/.local/bin/ai-team
+   ```
+
+   `~/.local/bin` is in the `PATH` of new login shells on Ubuntu once it exists; open a new Ubuntu terminal afterwards.
+3. Run `ai-team web open` and open the printed address in Edge, Chrome or Firefox on Windows. Enter the single-use code shown in the terminal. When you finish, run `ai-team web stop`.
+
+Optional shortcut: [`windows/ai-team-web.cmd`](windows/ai-team-web.cmd) (copy it from the clone, not from a downloaded «raw» file: it must keep its CRLF line endings). It runs `ai-team web open` in WSL, shows the address and, when it starts the server, the single-use code (if the server is already running, `web open` says how to get another code), and `pause`s; pass a distro name as the first argument (`ai-team-web.cmd Ubuntu-24.04`) or none for the default WSL distro. It stores no credentials, asks for no elevation and writes no files. Close the web UI afterwards with `wsl -d <distro> -- bash -lc "ai-team web stop"`.
+
+The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through localhost forwarding). AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`. WSL2 may shut the distro down when idle (`instanceIdleTimeout`, about 15 s), and the `.cmd` ends its `wsl.exe` session when it finishes; in the test no shutdown was observed within 90 s after closing the `.cmd` (the server kept responding and the distro stayed «Running»; longer periods not verified). If the web UI stops responding, run `ai-team web open` again.
+
+**Verified** on Windows 10 LTSC 2021 (build 19044), WSL2, Ubuntu 22.04 with Python 3.11 installed separately (`python3.11` + `git`, not the stock `python3`): `ai-team web open` served on `127.0.0.1` and Edge on Windows signed in with the single-use code (tested separately on the same VM with a real `web open`: the sign-in page with the code and the rendered UI in Edge, and a button responded); the `windows/ai-team-web.cmd` shortcut (run with `cmd /c`, no argument) shows the address, the code when it starts the server, and the closing notice, and its error path (`ai-team` not found) shows the ERROR and pauses; after closing the `.cmd` and waiting 90 s the server still answered (health 200 from Windows) and the distro was still «Running», so no shutdown was observed with the server in the background. Caveats: the stand-in script for `ai-team` only set a temporary `HOME`/XDG and Python 3.11 and launched the repo's real `bin/ai-team web open` (the real backend code), so this was not an install following the README steps; without `/etc/wsl.conf` the default `wsl` user was root and `ai-team` was not in its `PATH`.
+
+**Not verified:** the README clone/link steps, the recommended Ubuntu 24.04 route, Windows 11, Windows 10 other than LTSC, `wsl --install`, the `.cmd` distro argument, closing with `wsl -d <distro> -- ... web stop`, Chrome and Firefox, automatic browser opening, closing the `.cmd` with the server running for longer than 90 s, and full use of every feature. `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
+
+- `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address.
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
-- AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`.
 
 ## Platforms
 
@@ -95,7 +113,7 @@ Treated as a Linux host with web + CLI. **Not verified:** it has not been tested
 | Fedora + SwayShell | Native QML panel (main) + CLI + web | Not verified here |
 | Arch + Omarchy | Native QML panel + CLI + web | Compatible |
 | Fedora / Debian / Ubuntu | Web + CLI | `make check-core` in CI (skipped while the repository is private; no green run recorded yet) |
-| Windows 11 + WSL2 | Web + CLI | Not verified |
+| Windows 10/11 + WSL2 | Web + CLI | Windows 10 LTSC: web UI from Edge and `.cmd` shortcut (run with `cmd /c`); Windows 11 not verified |
 
 ## Limits
 
