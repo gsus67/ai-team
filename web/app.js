@@ -13,8 +13,10 @@
   let session = 0;  // cambia al cerrarse la sesión: las respuestas en vuelo de la anterior se descartan
   let notice = { text: '', error: false };
   let login = null;  // inicio de sesión de Codex en curso o terminado (solo en memoria; el código nunca sale de esta variable)
+  let loginSeq = 0;  // sube con cada petición de login y cada cambio local: una lectura anterior no pisa un login más nuevo
   let confirmLogin = false;
   let pollTimer = null;
+  const setLogin = (next) => { loginSeq += 1; login = next; };
 
   const tr = (source, values) => {
     const text = Object.prototype.hasOwnProperty.call(table, source) ? table[source] : source;
@@ -125,35 +127,41 @@
   async function poll() {
     pollTimer = null;
     const mine = session;
+    const seq = loginSeq;
     const reply = await api('/api/state');
     if (mine !== session) return;
     if (reply.status === 401) return showLogin();
     if (reply.status === 0) { say(tr('Se perdió la conexión con el servidor local; se detuvo el sondeo. Pulsa Actualizar vista para reintentar.'), true); return; }
     if (reply.data.ok) {
       const wasActive = loginActive();
-      const next = reply.data.login || null;
+      const next = seq === loginSeq ? reply.data.login || null : login;
       const changed = JSON.stringify([state, login]) !== JSON.stringify([reply.data.state, next]);
       state = reply.data.state;
-      login = next;
+      if (seq === loginSeq) setLogin(next);
       if (changed) render();
       // De activo a final: el estado de esta respuesta puede ser anterior al fin del login; se vuelve a consultar de nuevo (fresh=1).
-      if (wasActive && next && !loginActive()) return refresh();
+      if (wasActive && !loginActive()) return refresh();
     }
     schedulePoll();
   }
   const loginCall = async (name, params) => {
     if (pending) return;
     pending = true;
+    loginSeq += 1;
     render();
     const mine = session;
+    const wasActive = loginActive();
     const { status, data } = await api('/api/action', { action: name, params });
+    loginSeq += 1;
     pending = false;
     if (mine !== session) return;
     if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
     confirmLogin = Boolean(data.needsConfirm);
-    if (data.ok) login = data.login || null;
+    if (data.ok) setLogin(data.login || null);
     say(data.ok ? '' : (data.error || tr('No se pudo completar la operación.')), !data.ok);
     render();
+    // De activo a no activo (terminó antes de cancelar): las insignias pueden estar atrasadas.
+    if (wasActive && !loginActive()) return refresh();
     schedulePoll();
   };
   const loginStart = (agent) => {
@@ -286,10 +294,14 @@
 
   const refresh = async () => {
     const mine = session;
+    const seq = loginSeq;
     const [stateReply, backupReply] = await Promise.all([api('/api/state?fresh=1'), api('/api/backups')]);
     if (mine !== session) return;
     if (stateReply.status === 401) return showLogin();
-    if (stateReply.data.ok) { state = stateReply.data.state; login = stateReply.data.login || null; }
+    if (stateReply.data.ok) {
+      state = stateReply.data.state;
+      if (seq === loginSeq) setLogin(stateReply.data.login || null);
+    }
     schedulePoll();
     backups = backupReply.data.ok ? backupReply.data.backups : [];
     render();
@@ -392,7 +404,7 @@
   function showLogin(message) {
     session += 1;
     stopPoll();
-    login = null;
+    setLogin(null);
     confirmLogin = false;
     state = null;
     focus = null;

@@ -96,6 +96,8 @@ let statePolls = 0;
 const stateRequests = [];
 let serverDown = false;
 let staleSession = null;
+let slow = null;  // 'fresh' o 'plain': esas lecturas de estado se retienen en `held` hasta liberarlas
+const held = [];
 const copied = [];
 const navigator = { clipboard: { writeText: async (text) => { copied.push(text); } } };
 const fetch = async (rawPath, options) => {
@@ -109,12 +111,15 @@ const fetch = async (rawPath, options) => {
     statePolls += 1;
     // staleSession: una lectura sin fresh=1 aún devuelve la sesión anterior de Codex (instantánea previa al fin del login).
     const view = staleSession && !rawPath.includes('fresh=1') ? { ...state, agents: state.agents.map((a) => a.id === 'codex' ? { ...a, session: staleSession } : a) } : state;
-    return reply(200, { ok: true, state: view, login: loginView });
+    const seen = loginView;  // como el servidor: el login se lee antes de que la respuesta llegue
+    if (slow === (rawPath.includes('fresh=1') ? 'fresh' : 'plain')) await new Promise((resolve) => held.push(resolve));
+    return reply(200, { ok: true, state: view, login: seen });
   }
   if (path === '/api/action' && options && /^agent-login-/.test(JSON.parse(options.body).action)) {
     const call = JSON.parse(options.body);
     loginCalls.push(call);
-    if (call.action === 'agent-login-cancel') loginView = null;
+    // Como el servidor: cancelar un inicio activo deja su vista final; cancelar uno terminado lo olvida.
+    if (call.action === 'agent-login-cancel') loginView = loginView && ['starting', 'waiting'].includes(loginView.phase) ? { agent: 'codex', phase: 'cancelled', message: 'Inicio de sesión cancelado.' } : null;
     else if (call.params.confirm || state.agents[1].session !== 'signed-in') loginView = { agent: 'codex', phase: 'waiting', url: loginUrl, code: 'ABCD-12345' };
     else return reply(409, { ok: false, error: 'Ya hay una sesión iniciada', needsConfirm: true });
     return reply(200, { ok: true, login: loginView });
@@ -219,8 +224,12 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   button('Cancelar').fire('click');
   await settle();
   assert.deepStrictEqual(loginCalls.pop(), { action: 'agent-login-cancel', params: {} });
-  assert.strictEqual(panelText(), '', 'cancelado: el código desaparece de la pantalla');
-  assert.ok(!app.textContent.includes('ABCD-12345'));
+  assert.ok(panelText().includes('Inicio de sesión cancelado.'), 'cancelado: se dice');
+  assert.ok(!app.textContent.includes('ABCD-12345'), 'y el código desaparece de la pantalla');
+  button('Entendido').fire('click');
+  await settle();
+  assert.strictEqual(panelText(), '', 'entendido: el panel desaparece');
+  loginCalls.pop();
   const idle = statePolls;
   await later(2300);
   assert.strictEqual(statePolls, idle, 'sin trabajo no se sondea');
@@ -312,6 +321,60 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   agents[1].session = 'signed-out';
   button('Actualizar vista').fire('click');
   await settle();
+  loginCalls.length = 0;
+
+  // Activo → sin login (Cancelar justo tras terminar, o descartado desde otra pestaña): también se consulta con fresh=1.
+  const freshCount = () => stateRequests.filter((path) => path === '/api/state?fresh=1').length;
+  for (const [name, end] of [
+    ['Cancelar', async () => { button('Cancelar').fire('click'); await settle(); }],
+    ['sondeo', async () => { loginView = null; await later(2600); }],
+  ]) {
+    button('Iniciar sesión').fire('click');
+    await settle();
+    staleSession = 'signed-out';
+    agents[1].session = 'signed-in';
+    const before = freshCount();
+    await end();
+    assert.strictEqual(freshCount(), before + 1, `${name}: activo → null pide fresh=1 una sola vez`);
+    assert.ok(app.all('span').some((node) => node.className === 'badge ok' && node.textContent === 'Sesión iniciada'), `${name}: la insignia refleja la sesión nueva`);
+    staleSession = null;
+    agents[1].session = 'signed-out';
+    button('Actualizar vista').fire('click');
+    await settle();
+  }
+  loginCalls.length = 0;
+
+  // Una lectura lenta lanzada antes de un clic no pisa el login más nuevo que dejó ese clic.
+  const release = async () => { slow = null; held.splice(0).forEach((resolve) => resolve()); await settle(); };
+  const click = async (label) => { button(label).fire('click'); await settle(); };
+  const hasCode = () => app.all('div').some((node) => node.className === 'login-code' && node.textContent === 'ABCD-12345');
+  const hasLink = () => app.all('a').some((node) => node.attrs.href === 'https://auth.openai.com/codex/device');
+  // fresh=1 lento tras Cancelar, y entre medias «Iniciar sesión».
+  await click('Iniciar sesión');
+  slow = 'fresh';
+  await click('Cancelar');
+  assert.strictEqual(held.length, 1, 'el fresh=1 de Cancelar está en vuelo');
+  await click('Iniciar sesión');
+  await release();
+  assert.ok(hasCode() && hasLink(), 'la respuesta atrasada conserva enlace y código');
+  const after = statePolls;
+  await later(2300);
+  assert.ok(statePolls > after, 'y el sondeo sigue');
+  // fresh=1 lento tras Cancelar, y entre medias «Entendido».
+  slow = 'fresh';
+  await click('Cancelar');
+  await click('Entendido');
+  await release();
+  assert.strictEqual(panelText(), '', 'la respuesta atrasada no hace reaparecer el panel');
+  // Sondeo lento en vuelo mientras se cancela: no devuelve el código ya cancelado.
+  await click('Iniciar sesión');
+  slow = 'plain';
+  await later(2300);
+  assert.strictEqual(held.length, 1, 'hay un sondeo en vuelo');
+  await click('Cancelar');
+  await release();
+  assert.ok(!hasCode() && panelText().includes('Inicio de sesión cancelado.'), 'el sondeo atrasado no revive el código');
+  await click('Entendido');
   loginCalls.length = 0;
 
   // El resto de agentes: se muestra el comando exacto, que se ejecuta en su terminal; nunca se lanza desde la web.
