@@ -10,6 +10,7 @@
   let preview = null;
   let selectedBackup = '';
   let pending = false;
+  let session = 0;  // cambia al cerrarse la sesión: las respuestas en vuelo de la anterior se descartan
   let notice = { text: '', error: false };
 
   const tr = (source, values) => {
@@ -68,12 +69,15 @@
     pending = true;
     say(tr('Aplicando…'));
     render();
+    const mine = session;
     const { status, data } = await api('/api/action', { action, params: params || {} });
     pending = false;
+    if (mine !== session) return;
     if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
     if (data.state) state = data.state;
     const languageChanged = action === 'set-language' && data.ok;
     if (languageChanged) await loadTable();  // textos fijos, etiquetas de papel y mensajes pasan al idioma nuevo
+    if (mine !== session) return;
     if (after && data.ok) after(data);
     say(data.ok ? (languageChanged ? tr('Hecho.') : (data.message || tr('Hecho.'))) : (data.error || tr('No se pudo completar la operación.')), !data.ok);
     render();
@@ -119,16 +123,17 @@
     section(agent.name, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)),
       ...state.components.map((component) => {
         const target = (component.targets || []).find((item) => item.agent === agent.id);
-        const mark = !target || !target.enabled ? null : target.verified ? badge('ok', tr('Conectado')) : badge('warn', tr('Pendiente'));
-        return row(grow(component.name, target && target.detail), mark);
+        const issue = (agent.setupIssues || []).find((item) => item.component === component.id);
+        const mark = target && target.failed ? badge('bad', tr('Error')) : target && target.blocked ? badge('bad', tr('Bloqueado'))
+          : issue ? badge('warn', tr('Pendiente')) : !target || !target.enabled ? null : badge('ok', tr('Conectado'));
+        return row(grow(component.name, (issue && issue.detail) || (target && target.detail)), mark);
       }),
-      ...(agent.setupIssues || []).map((issue) => {
-        const component = state.components.find((item) => item.id === issue.component);
-        return row(grow(component ? component.name : issue.component, issue.detail), agent.setupState === 'error' ? badge('bad', tr('Error')) : badge('warn', tr('Pendiente')));
-      }))];
+      // Una incidencia ya mostrada en la fila de su componente no se repite; solo lo no cubierto (p. ej. el equipo).
+      ...(agent.setupIssues || []).filter((issue) => !state.components.some((item) => item.id === issue.component))
+        .map((issue) => row(grow(issue.component === 'team' ? tr('Equipo') : issue.component, issue.detail), badge('warn', tr('Pendiente')))))];
 
   const goalsSection = () => section(tr('Objetivos'),
-    ...state.goals.map((goal) => row(grow(goal.name, goal.line), goal.state === 'ok' ? badge('ok', tr('Activada')) : goal.state === 'pending' ? badge('warn', tr('Pendiente')) : null)));
+    ...state.goals.map((goal) => row(grow(goal.name, goal.line), goal.state === 'ok' ? badge('ok', tr('Activada')) : goal.state === 'pending' ? badge('warn', tr('Pendiente')) : goal.state === 'warning' ? badge('warn', tr('Aviso')) : null)));
 
   const componentsSection = () => section(tr('Funciones'),
     ...state.components.map((component) => row(
@@ -188,7 +193,9 @@
     row(segmented([['system', tr('Sistema')], ['es', 'Español'], ['en', 'English']], state.languagePreference, (language) => act('set-language', { language }))));
 
   const refresh = async () => {
+    const mine = session;
     const [stateReply, backupReply] = await Promise.all([api('/api/state'), api('/api/backups')]);
+    if (mine !== session) return;
     if (stateReply.status === 401) return showLogin();
     if (stateReply.data.ok) state = stateReply.data.state;
     backups = backupReply.data.ok ? backupReply.data.backups : [];
@@ -226,7 +233,8 @@
     const key = route.page + '/' + (route.agent ? route.agent.id : '');
     const changed = key !== paintedKey;
     const index = focusables().indexOf(document.activeElement);
-    focus = !changed && index >= 0 ? { id: document.activeElement.id, index } : changed ? null : focus;
+    const onHeading = document.activeElement.id === 'page-heading';
+    focus = changed ? null : onHeading ? { id: 'page-heading' } : index >= 0 ? { id: document.activeElement.id, index } : focus;
     if (changed) notice = { text: '', error: false };
     paintedKey = key;
     document.documentElement.lang = state.language;
@@ -238,10 +246,11 @@
         el('button', { type: 'button', text: tr('Salir'), on: { click: async () => { await api('/api/logout', {}); csrf = null; showLogin(); } } })));
     const nav = el('nav', { 'aria-label': tr('Navegación') }, ...PAGES.map((page) => el('a', { id: 'nav-' + page, href: '#' + page, 'aria-current': route.page === page ? 'page' : false, text: pageNames()[page] })));
     app.replaceChildren(header, el('div', { class: 'shell' }, nav,
-      el('div', { class: 'content' }, el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }), ...pageContent(route))));
+      el('div', { class: 'content' }, el('h2', { id: 'page-heading', tabindex: -1, text: route.agent ? route.agent.name : pageNames()[route.page] }),
+        el('div', { id: 'status', role: 'status', 'aria-live': 'polite', class: notice.error ? 'error' : '', text: notice.text }), ...pageContent(route))));
     if (changed) {
       window.scrollTo(0, 0);
-      const heading = app.querySelector('h2');
+      const heading = document.getElementById('page-heading');
       if (heading) heading.focus();
       return;
     }
@@ -251,6 +260,7 @@
   window.addEventListener('hashchange', () => render());
 
   function showLogin(message) {
+    session += 1;
     state = null;
     focus = null;
     paintedKey = null;
