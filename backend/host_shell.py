@@ -31,9 +31,19 @@ class Host:
     cli: str | None
 
 
+def config_home(environ: Mapping[str, str]) -> Path:
+    return Path(environ.get('XDG_CONFIG_HOME') or Path(environ.get('HOME') or Path.home()) / '.config')
+
+
+def plugin_installed(environ: Mapping[str, str] = os.environ) -> bool:
+    config = config_home(environ)
+    return any(os.path.lexists(config / path)
+               for path in (f'omarchy/plugins/{PLUGIN_ID}', f'swayshell/modules/{MODULE_ID}'))
+
+
 def detect(plugin_root: Path = PLUGIN_ROOT, environ: Mapping[str, str] = os.environ,
            which: Callable[[str], str | None] = shutil.which) -> Host:
-    config = Path(environ.get('XDG_CONFIG_HOME') or Path(environ.get('HOME') or Path.home()) / '.config')
+    config = config_home(environ)
     root = plugin_root.resolve()
     if root.is_relative_to((config / 'omarchy/plugins').resolve()):
         cli = which('omarchy')

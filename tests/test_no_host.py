@@ -92,7 +92,56 @@ class NoHostCli(unittest.TestCase):
         settings.write_text(json.dumps({'schemaVersion': 1, 'agents': {'claude': True}, 'defaultAgent': 'claude'}))
         code, reply = self.run_cli('launch', 'claude')
         self.assertEqual((code, reply['ok']), (1, False))
-        self.assertTrue('Omarchy' in reply['error'] and 'Swayshell' in reply['error'], reply['error'])
+        self.assert_host_neutral(reply['error'])
+
+    def assert_host_neutral(self, *texts):
+        for text in texts:
+            self.assertTrue(text)
+            self.assertNotRegex(text, r'(?i)omarchy|swayshell|\bpanel\b|\bbar\b|\bbarra\b')
+
+    def select_claude(self):
+        settings = self.root / 'config/omarchy-ai-team/settings.json'
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({'schemaVersion': 1, 'agents': {'claude': True}, 'defaultAgent': 'claude'}))
+
+    def test_status_texts_do_not_name_a_desktop_without_a_host(self):
+        claude = self.bin / 'claude'
+        claude.write_text('#!/bin/sh\nexit 0\n'); claude.chmod(0o755)
+        self.select_claude()
+        for distro in ('', 'Ubuntu'):  # plain Linux, and WSL without cmd.exe/wsl.exe
+            with self.subTest(distro=distro):
+                self.env['WSL_DISTRO_NAME'] = distro
+                data = self.run_cli('status')[1]['data']
+                self.assertTrue(data['launcher']['canLaunch'])
+                self.assert_host_neutral(data['host']['detail'], data['launcher']['detail'])
+
+    def test_installing_an_agent_without_mise_says_what_to_do(self):
+        self.env['WSL_DISTRO_NAME'] = 'Ubuntu'
+        for args in (('set-agent', 'claude', 'true'), ('agent-install', 'claude')):
+            with self.subTest(args=args):
+                code, reply = self.run_cli(*args)
+                self.assertEqual((code, reply['ok']), (1, False))
+                self.assertIn('https://mise.jdx.dev', reply['error'])
+                self.assert_host_neutral(reply['error'])
+
+    def test_joint_update_without_a_host_skips_the_plugin_step(self):
+        self.env['WSL_DISTRO_NAME'] = 'Ubuntu'
+        code, reply = self.run_cli('runtime-update', 'core')
+        self.assertEqual((code, reply['ok']), (0, True), reply.get('error'))
+        self.assertNotIn('plugin', [row['component'] for row in reply['operation']['updates']])
+        self.assertIn('AI Team is not updated from here.', reply['message'])
+
+    def test_joint_update_without_a_host_reports_a_linked_installation(self):
+        for path in ('omarchy/plugins/gsus67.ai-team', 'swayshell/modules/ai-team'):
+            with self.subTest(path=path):
+                link = self.root / 'config' / path
+                link.parent.mkdir(parents=True)
+                link.symlink_to(ROOT, target_is_directory=True)
+                code, reply = self.run_cli('runtime-update', 'core')
+                link.unlink()
+                self.assertEqual((code, reply['ok']), (1, False))
+                self.assertIn('Plugin:', reply['error'])
+                self.assertNotIn('AI Team is not updated from here.', reply['message'])
 
     def test_wsl_opens_the_selected_profile_through_the_windows_terminal(self):
         ran, asked = self.root / 'ran', self.root / 'asked'

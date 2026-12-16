@@ -182,6 +182,8 @@ def launch(binary, agent, home, *, arguments=(), config=None, role='jefe', conte
     if args is None:
         if wsl:
             raise LauncherError(tr('WSL sin cmd.exe o wsl.exe en el PATH: no se puede abrir la terminal de Windows.'))
+        if host.name == 'none':
+            raise LauncherError(tr('No hay un entorno de escritorio compatible para abrir la terminal; ejecuta la CLI directamente en tu terminal.'))
         raise LauncherError(tr('No hay Omarchy ni Swayshell para abrir la terminal.'))
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True)

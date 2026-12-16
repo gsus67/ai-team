@@ -9,11 +9,18 @@ import re
 import shutil
 import subprocess
 
+from host_shell import detect as detect_host
 import native_plugins
 
 
 class AgentError(native_plugins.PluginError):
     pass
+
+
+def missing_mise():
+    if detect_host(which=shutil.which).name == 'omarchy':
+        return tr('mise no está disponible; usa primero la instalación oficial de Omarchy.')
+    return tr('mise no está disponible y AI Team lo usa para instalar y actualizar las CLI. Instala la CLI en Linux (en WSL, dentro de tu distro) con su método oficial, o instala mise (https://mise.jdx.dev) y reintenta.')
 
 
 def managed(name, tool, inventory):
@@ -67,7 +74,7 @@ def operate(name, action, inventory, detect, refresh):
             raise AgentError(tr('La CLI pertenece a otro gestor. Se conserva su instalación y sus preferencias.'))
         mise = shutil.which('mise')
         if not mise:
-            raise AgentError(tr('mise no está disponible; usa primero la instalación oficial de Omarchy.'))
+            raise AgentError(missing_mise())
         try:
             result = subprocess.run([mise, 'unuse', '--global', name], cwd=Path.home(), capture_output=True, text=True, timeout=180)
         except subprocess.TimeoutExpired as error:
@@ -88,7 +95,7 @@ def operate(name, action, inventory, detect, refresh):
         raise AgentError(tr('La CLI pertenece a otro gestor. Se conserva su instalación y sus preferencias.'))
     mise = shutil.which('mise')
     if not mise:
-        raise AgentError(tr('mise no está disponible; usa primero la instalación oficial de Omarchy.'))
+        raise AgentError(missing_mise())
     previous = fingerprint(current['binary']) if exists else ''
     args = [mise, 'upgrade', '--global', '--no-prune', name] if action == 'update' else [mise, 'use', '--global', '--quiet', name]
     try:

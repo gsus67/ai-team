@@ -13,6 +13,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
 import native_launcher
 import harness
+from host_shell import Host
 
 
 class NativeLauncherTests(unittest.TestCase):
@@ -94,7 +95,15 @@ class NativeLauncherTests(unittest.TestCase):
              patch.object(native_launcher.shutil, 'which', return_value=None), \
              self.assertRaises(native_launcher.LauncherError) as error:
             native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
+        self.assertEqual(str(error.exception), str(native_launcher.tr('No hay un entorno de escritorio compatible para abrir la terminal; ejecuta la CLI directamente en tu terminal.')))
+
+    def test_launch_on_omarchy_without_its_cli_names_the_desktop(self):
+        with patch.object(native_launcher, 'detect', return_value=Host('omarchy', None)), \
+             patch.object(native_launcher.subprocess, 'Popen') as popen, \
+             self.assertRaises(native_launcher.LauncherError) as error:
+            native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
         self.assertEqual(str(error.exception), str(native_launcher.tr('No hay Omarchy ni Swayshell para abrir la terminal.')))
+        popen.assert_not_called()
 
     def test_wsl_launch_uses_the_windows_terminal_without_a_shell(self):
         tools = {'cmd.exe': '/mnt/c/cmd.exe', 'wsl.exe': '/mnt/c/wsl.exe'}
