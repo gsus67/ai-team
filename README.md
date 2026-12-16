@@ -83,10 +83,11 @@ Off by default and not a resident service: `start` launches one process that lis
 
 The easiest and safest way to use `ai-team web` on Windows is WSL2 plus a modern browser (Edge, Chrome or Firefox). There is no native Windows Python build: the backend needs Linux (`fcntl`). Internet Explorer 11 is not supported (the UI uses ES6).
 
-1. In PowerShell: `wsl --install -d Ubuntu-24.04`, then restart Windows. AI Team needs Python 3.11+: Ubuntu 24.04 ships 3.12, while Ubuntu 22.04 ships 3.10 and is not enough. Check with `python3 --version`.
+1. In PowerShell **as administrator** (Windows 10 build 19041+ or Windows 11): `wsl --install -d Ubuntu-24.04`, then restart Windows. AI Team needs Python 3.11+: Ubuntu 24.04 ships 3.12, while Ubuntu 22.04 ships 3.10 and is not enough. Check with `python3 --version`.
 2. Inside Ubuntu, in your Linux home (not under `/mnt/c`), install AI Team as in [Standalone install](#standalone-install-no-desktop) (needs `git`) and link it into your `PATH`:
 
    ```sh
+   cd ~
    git clone https://github.com/gsus67/omarchy-ai-team.git
    mkdir -p ~/.local/bin && ln -s "$PWD/omarchy-ai-team/bin/ai-team" ~/.local/bin/ai-team
    ```
@@ -96,9 +97,9 @@ The easiest and safest way to use `ai-team web` on Windows is WSL2 plus a modern
 
 Optional shortcut: [`windows/ai-team-web.cmd`](windows/ai-team-web.cmd) (copy it to Windows or double-click it). It runs `ai-team web open` in WSL, shows the address and code, and `pause`s; pass a distro name as the first argument (`ai-team-web.cmd Ubuntu-24.04`) or none for the default WSL distro. It stores no credentials, asks for no elevation and writes no files. Close the web UI afterwards with `wsl -d <distro> -- bash -lc "ai-team web stop"`.
 
-The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through localhost forwarding). AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`. WSL2 may shut the distro down when you close the terminal, which also ends the web UI; run `ai-team web open` again.
+The web UI listens only on `127.0.0.1` (Windows reaches WSL's loopback through localhost forwarding). AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`. WSL2 shuts the distro down after about 15 s without an active session (`instanceIdleTimeout`), and the `.cmd` ends its `wsl.exe` session when it finishes; it is not verified that the background server keeps the distro alive. If the web UI stops responding, run `ai-team web open` again.
 
-**Not verified:** Windows 11 and full use of every feature. Tested only on Windows 10 LTSC with WSL2 Ubuntu 22.04: `ai-team web open` served on `127.0.0.1` and Edge on Windows signed in with the single-use code. `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
+**Not verified:** Windows 11, the recommended Ubuntu 24.04 route, the `windows/ai-team-web.cmd` shortcut, the distro staying alive with the server in the background, and full use of every feature. Tested only on Windows 10 LTSC 2021 (build 19044), WSL2, Ubuntu 22.04 with Python 3.11 installed separately (`python3.11` + `git`, not the stock `python3`): `ai-team web open` served on `127.0.0.1` and Edge on Windows signed in with the single-use code. `status` always reports `verified: false` on WSL2. It only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
 
 - `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address.
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.

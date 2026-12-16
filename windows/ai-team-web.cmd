@@ -2,14 +2,21 @@
 rem Opens the AI Team local web UI inside WSL2.
 rem Usage: ai-team-web.cmd [distro]   (no argument = default WSL distro)
 setlocal
+set "WSLEXE=%SystemRoot%\System32\wsl.exe"
 if not "%~1"=="" goto named
-wsl -- bash -lc "ai-team web open"
+"%WSLEXE%" -- bash -lc "ai-team web open"
+if errorlevel 1 goto fail
 echo.
 echo When you finish, close it with: wsl -- bash -lc "ai-team web stop"
 goto end
 :named
-wsl -d "%~1" -- bash -lc "ai-team web open"
+"%WSLEXE%" -d "%~1" -- bash -lc "ai-team web open"
+if errorlevel 1 goto fail
 echo.
 echo When you finish, close it with: wsl -d "%~1" -- bash -lc "ai-team web stop"
+goto end
+:fail
+echo.
+echo ERROR: "ai-team web open" failed. Check that WSL and ai-team are installed.
 :end
 pause

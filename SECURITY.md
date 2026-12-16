@@ -35,7 +35,7 @@ AI Team is a local configurator, not a service. It assumes a single trusted user
 - **CI images use tags, not digests.** The container images in `.github/workflows/ci.yml` are pinned by tag, so a retagged image would be picked up on the next run.
 - **`ruff` is installed without `--require-hashes`.** Its integrity is not checked beyond what the package index provides.
 
-On WSL2 the Windows browser reaches the loopback through localhost forwarding; `status` reports WSL2 as **not verified** until it is tested on a real installation.
+On WSL2 the Windows browser reaches the loopback through localhost forwarding. It was tested only partially (Windows 10 LTSC 2021 + WSL2 + Edge: sign-in and UI); everything else is **not verified**, and `status` keeps reporting WSL2 as `verified: false`.
 
 ## Pi has no isolation
 
