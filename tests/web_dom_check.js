@@ -28,7 +28,11 @@ class Node {
     }
   }
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); document.activeElement = body; }
-  focus() { if (!('disabled' in this.attrs)) document.activeElement = this; }
+  // Como un navegador: solo recibe el foco lo enfocable (a, button, select, input) o lo que lleva tabindex.
+  focus() {
+    const focusable = ['a', 'button', 'select', 'input'].includes(this.tag) || 'tabindex' in this.attrs;
+    if (focusable && !('disabled' in this.attrs)) document.activeElement = this;
+  }
   all(selector) {
     const found = [];
     const walk = (node) => {
@@ -64,7 +68,8 @@ const agents = [
 const state = {
   language: 'es', languagePreference: 'system', pluginVersion: '1.0', summary: { text: 'Todo' }, agents,
   components: [{ id: 'memory', name: 'Memoria', enabled: true, detail: '', targets: [{ agent: 'codex', enabled: true, verified: false, detail: 'x' }] }],
-  goals: [{ id: 'memory', name: 'Memoria compartida', enabled: true, state: 'ok', line: '2 proyectos' }],
+  goals: [{ id: 'memory', name: 'Memoria compartida', enabled: true, state: 'ok', line: '2 proyectos' },
+    { id: 'tools', name: 'Seguridad', enabled: true, state: 'warning', line: 'falta una' }],
   launcher: { defaultAgent: '', detail: '' }, team: { githubFlow: false, secondCoder: false, usageGuard: { enabled: true, percent: 90 }, roles: {} },
   memory: { backupSettings: {}, timer: {}, projectCount: 0 }, usage: [], usageWindowDays: 7,
 };
@@ -91,19 +96,38 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { document, window, location, fetch, Promise, setTimeout });
   await settle();
   assert.strictEqual(active().tag, 'h2', 'al entrar el foco va al encabezado');
+  const entry = active();
+  assert.ok('tabindex' in entry.attrs, 'el encabezado tiene tabindex para poder recibir el foco');
+  const bare = new Node('h2');
+  bare.focus();
+  assert.strictEqual(active(), entry, 'sin tabindex un h2 no recibe el foco: el simulador lo rechaza');
+  bare.attrs.tabindex = '-1';
+  bare.focus();
+  assert.strictEqual(active(), bare, 'con tabindex sí');
+  entry.focus();
 
   // Cambio de ruta (Ajustes → agente): el foco va al encabezado de la página nueva, nunca a un control.
   await go('#ajustes');
   assert.strictEqual(active().tag, 'h2');
   await go('#ajustes/codex');
   assert.strictEqual(active().tag, 'h2');
-  assert.strictEqual(active().textContent, 'Codex');
+  assert.strictEqual(active().textContent, 'Codex', 'el foco nombra la página');
   assert.ok(app.textContent.includes('No conecta'), 'la página del agente explica el fallo');
+  assert.strictEqual(app.textContent.split('No conecta').length, 2, 'la incidencia no se duplica con la fila del componente');
+  await go('#equipo');
+  assert.strictEqual(active().textContent, 'Equipo');
   assert.ok(scrolls >= 3, 'cada cambio de página vuelve arriba');
 
   // Acción en la misma página: el foco se conserva en el mismo control; al cambiar de página el aviso se limpia.
   await go('#portada');
   assert.ok(app.textContent.includes('2 proyectos'), 'la portada muestra los objetivos');
+  assert.ok(app.all('span').some((node) => node.className === 'badge warn' && node.textContent === 'Aviso'), 'el estado warning lleva insignia con texto');
+  // Foco en el encabezado y repintado de la misma página con una acción en curso: vuelve al encabezado nuevo.
+  document.getElementById('page-heading').focus();
+  button('Seleccionado').fire('click');
+  assert.strictEqual(active().id, 'page-heading', 'con la acción en curso el foco sigue en el encabezado');
+  await settle();
+  assert.strictEqual(active().id, 'page-heading', 'y tras terminar');
   button('Seleccionado').focus();
   button('Seleccionado').fire('click');
   await settle();
