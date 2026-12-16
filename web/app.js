@@ -12,6 +12,9 @@
   let pending = false;
   let session = 0;  // cambia al cerrarse la sesión: las respuestas en vuelo de la anterior se descartan
   let notice = { text: '', error: false };
+  let login = null;  // inicio de sesión de Codex en curso o terminado (solo en memoria; el código nunca sale de esta variable)
+  let confirmLogin = false;
+  let pollTimer = null;
 
   const tr = (source, values) => {
     const text = Object.prototype.hasOwnProperty.call(table, source) ? table[source] : source;
@@ -103,15 +106,102 @@
 
   const badge = (kind, text) => el('span', { class: 'badge ' + kind, text });
   // El estado va siempre con texto (no solo color): instalado y conexión del perfil.
+  const sessionBadge = (agent) => agent.installation !== 'installed' ? null
+    : ({ 'signed-in': () => badge('ok', tr('Sesión iniciada')), 'signed-out': () => badge('warn', tr('Sin sesión')) }[agent.session] || (() => badge('unknown', tr('Desconocida'))))();
   const agentBadges = (agent) => [
     agent.installation === 'installed' ? badge('ok', tr('Instalado')) : badge('warn', tr('No instalado')),
-    { ready: () => badge('ok', tr('Conectado')), pending: () => badge('warn', tr('Pendiente')), error: () => badge('bad', tr('Error')) }[agent.setupState]?.()];
+    { ready: () => badge('ok', tr('Conectado')), pending: () => badge('warn', tr('Pendiente')), error: () => badge('bad', tr('Error')) }[agent.setupState]?.(),
+    sessionBadge(agent)];
+
+  // Inicio de sesión. Solo Codex se inicia desde aquí (device-auth: se aprueba en el navegador con la cuenta de la persona).
+  // Las demás CLI muestran el comando exacto para una terminal. Nada de credenciales: solo el enlace y el código de un solo uso.
+  const LOGIN_URL = /^https:\/\/auth\.openai\.com\/codex\/device$/;
+  const loginActive = () => Boolean(login) && (login.phase === 'starting' || login.phase === 'waiting');
+  const stopPoll = () => { clearTimeout(pollTimer); pollTimer = null; };
+  const schedulePoll = () => {
+    stopPoll();
+    if (loginActive()) pollTimer = setTimeout(poll, 2000);
+  };
+  async function poll() {
+    pollTimer = null;
+    const mine = session;
+    const reply = await api('/api/state');
+    if (mine !== session) return;
+    if (reply.status === 401) return showLogin();
+    if (reply.status === 0) { say(tr('Se perdió la conexión con el servidor local; se detuvo el sondeo. Pulsa Actualizar vista para reintentar.'), true); return; }
+    if (reply.data.ok) {
+      const wasActive = loginActive();
+      const next = reply.data.login || null;
+      const changed = JSON.stringify([state, login]) !== JSON.stringify([reply.data.state, next]);
+      state = reply.data.state;
+      login = next;
+      if (changed) render();
+      // De activo a final: el estado de esta respuesta puede ser anterior al fin del login; se vuelve a consultar de nuevo (fresh=1).
+      if (wasActive && next && !loginActive()) return refresh();
+    }
+    schedulePoll();
+  }
+  const loginCall = async (name, params) => {
+    if (pending) return;
+    pending = true;
+    render();
+    const mine = session;
+    const { status, data } = await api('/api/action', { action: name, params });
+    pending = false;
+    if (mine !== session) return;
+    if (status === 401) return showLogin(tr('La sesión terminó. Vuelve a entrar con un código.'));
+    confirmLogin = Boolean(data.needsConfirm);
+    if (data.ok) login = data.login || null;
+    say(data.ok ? '' : (data.error || tr('No se pudo completar la operación.')), !data.ok);
+    render();
+    schedulePoll();
+  };
+  const loginStart = (agent) => {
+    if (agent.id !== 'codex' || agent.installation !== 'installed' || loginActive()) return null;
+    if (confirmLogin) return el('span', { class: 'bar' }, el('span', { class: 'muted', text: tr('Ya hay una sesión; se reemplazará.') }),
+      el('button', { type: 'button', disabled: pending, text: tr('Reemplazar sesión'), on: { click: () => loginCall('agent-login-start', { agent: 'codex', confirm: true }) } }),
+      el('button', { type: 'button', text: tr('Cancelar'), on: { click: () => { confirmLogin = false; render(); } } }));
+    return el('button', { type: 'button', disabled: pending, text: tr('Iniciar sesión'), on: { click: () => {
+      if (agent.session === 'signed-in') { confirmLogin = true; render(); } else loginCall('agent-login-start', { agent: 'codex', confirm: false });
+    } } });
+  };
+  const loginPanel = () => {
+    if (!login) return null;
+    const close = el('button', { type: 'button', disabled: pending, text: loginActive() ? tr('Cancelar') : tr('Entendido'), on: { click: () => loginCall('agent-login-cancel', {}) } });
+    if (login.phase === 'starting') return el('div', { class: 'login-panel', role: 'status' }, el('p', { text: tr('Iniciando…') }), close);
+    if (login.phase !== 'waiting') {
+      return el('div', { class: 'login-panel', role: 'status' }, el('p', { text: login.message || tr('El inicio de sesión terminó.') }),
+        login.command ? el('p', {}, el('span', { class: 'muted', text: tr('Puedes hacerlo a mano en una terminal:') + ' ' }), el('code', { text: login.command })) : null, close);
+    }
+    const code = login.code || '';
+    const link = LOGIN_URL.test(login.url || '') ? el('a', { href: login.url, rel: 'noopener noreferrer', target: '_blank', text: login.url }) : null;
+    return el('div', { class: 'login-panel', role: 'group', 'aria-label': tr('Inicio de sesión de Codex') },
+      el('p', { text: tr('Abre este enlace, inicia sesión con tu cuenta y escribe el código:') }),
+      link ? el('p', {}, link) : null,
+      el('p', {}, el('code', { text: login.url || '' })),
+      el('div', { class: 'login-code', text: code }),
+      el('p', {}, el('button', { type: 'button', text: tr('Copiar código'), on: { click: () => copyText(code) } })),
+      el('p', { class: 'muted', text: tr('No lo compartas; solo úsalo si lo pediste tú.') }),
+      el('p', { role: 'status', text: tr('Esperando aprobación…') }), close);
+  };
+  const TERMINAL_LOGIN = { claude: 'claude auth login', muse: 'muse login', antigravity: 'agy login' };
+  const copyText = async (text) => {
+    try { await navigator.clipboard.writeText(text); say(tr('Copiado.')); } catch (error) { say(tr('No se pudo copiar; selecciónalo a mano.'), true); }
+  };
+  const loginRows = (agent) => {
+    if (agent.installation !== 'installed') return [];
+    if (agent.id === 'codex') return [row(grow(tr('Iniciar sesión'), tr('Se aprueba en tu navegador, con tu cuenta.')), loginStart(agent)), loginPanel()];
+    const command = agent.id === 'pi' ? tr('pi auth login <proveedor>') : TERMINAL_LOGIN[agent.id];
+    if (!command) return [];
+    return [row(grow(tr('Iniciar sesión'), tr('Se inicia en tu terminal; vuelve y pulsa Actualizar vista.')), el('code', { text: command }),
+      el('button', { type: 'button', text: tr('Copiar'), on: { click: () => copyText(command) } }))];
+  };
   const agentName = (agent) => el('div', { class: 'grow' }, el('a', { href: '#ajustes/' + encodeURIComponent(agent.id), text: agent.name }),
     agent.version ? el('div', { class: 'muted', text: agent.version }) : null);
   const agentToggle = (agent) => toggle(agent.enabled, agent.enabled ? tr('Seleccionado') : tr('No seleccionado'), () => act('set-agent', { agent: agent.id, enabled: !agent.enabled }));
 
   const agentsSection = () => section(tr('Agentes'),
-    ...state.agents.map((agent) => row(agentName(agent), ...agentBadges(agent), agentToggle(agent))),
+    ...state.agents.flatMap((agent) => [row(agentName(agent), ...agentBadges(agent), agentToggle(agent), loginStart(agent)), agent.id === 'codex' ? loginPanel() : null]),
     row(grow(tr('Predeterminado'), state.launcher.detail),
       el('select', { 'aria-label': tr('Predeterminado'), disabled: pending, on: { change: (event) => act('set-default-agent', { agent: event.target.value }) } },
         el('option', { value: 'none', text: tr('Ninguno'), selected: !state.launcher.defaultAgent }),
@@ -122,7 +212,7 @@
 
   const agentPage = (agent) => [
     el('p', {}, el('a', { href: '#ajustes', text: tr('Volver a Ajustes') })),
-    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)),
+    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)), ...loginRows(agent),
       ...state.components.map((component) => {
         const target = (component.targets || []).find((item) => item.agent === agent.id);
         const issue = (agent.setupIssues || []).find((item) => item.component === component.id);
@@ -196,10 +286,11 @@
 
   const refresh = async () => {
     const mine = session;
-    const [stateReply, backupReply] = await Promise.all([api('/api/state'), api('/api/backups')]);
+    const [stateReply, backupReply] = await Promise.all([api('/api/state?fresh=1'), api('/api/backups')]);
     if (mine !== session) return;
     if (stateReply.status === 401) return showLogin();
-    if (stateReply.data.ok) state = stateReply.data.state;
+    if (stateReply.data.ok) { state = stateReply.data.state; login = stateReply.data.login || null; }
+    schedulePoll();
     backups = backupReply.data.ok ? backupReply.data.backups : [];
     render();
   };
@@ -237,7 +328,7 @@
     const index = focusables().indexOf(document.activeElement);
     const onHeading = document.activeElement.id === 'page-heading';
     focus = changed ? null : onHeading ? { id: 'page-heading' } : index >= 0 ? { id: document.activeElement.id, index } : focus;
-    if (changed) notice = { text: '', error: false };
+    if (changed) { notice = { text: '', error: false }; confirmLogin = false; }
     paintedKey = key;
     document.documentElement.lang = state.language;
     document.title = 'AI Team · ' + (route.agent ? route.agent.name : pageNames()[route.page]);
@@ -300,6 +391,9 @@
 
   function showLogin(message) {
     session += 1;
+    stopPoll();
+    login = null;
+    confirmLogin = false;
     state = null;
     focus = null;
     paintedKey = null;

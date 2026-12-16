@@ -77,7 +77,7 @@ bin/ai-team web open      # además abre el navegador predeterminado
 bin/ai-team web stop      # revoca todas las sesiones; no queda ningún proceso
 ```
 
-Apagada por defecto y sin servicio residente: `start` lanza un único proceso que escucha solo en `127.0.0.1`, en un puerto libre, y se cierra tras 30 minutos sin uso (o si el código caduca sin usarse). El código se muestra una vez en la terminal y viaja por la entrada estándar del proceso hijo, nunca por argv, URL ni registros; sirve una vez, admite 5 intentos y dura 10 minutos. La sesión es aleatoria, vive en memoria, va en una cookie `HttpOnly; SameSite=Strict` y cada POST con sesión lleva un token CSRF (`/api/login` aún no tiene sesión y exige Host, Origin y el código de un solo uso). Host y Origin se comprueban contra una lista exacta, no hay CORS y la página lleva una CSP estricta (sin código en línea, sin CDN, sin telemetría). Es un cliente fino de `harness.py`: cada cambio lo escriben los mismos subcomandos que usan la CLI y el panel, así que los tres muestran el mismo estado. No abre terminales, no inicia sesión de cuentas, no acepta rutas libres ni cambia el destino de las copias; restaurar exige el token de la vista previa y una confirmación explícita. Sin sudo ni cambios de cortafuegos.
+Apagada por defecto y sin servicio residente: `start` lanza un único proceso que escucha solo en `127.0.0.1`, en un puerto libre, y se cierra tras 30 minutos sin uso (o si el código caduca sin usarse). El código se muestra una vez en la terminal y viaja por la entrada estándar del proceso hijo, nunca por argv, URL ni registros; sirve una vez, admite 5 intentos y dura 10 minutos. La sesión es aleatoria, vive en memoria, va en una cookie `HttpOnly; SameSite=Strict` y cada POST con sesión lleva un token CSRF (`/api/login` aún no tiene sesión y exige Host, Origin y el código de un solo uso). Host y Origin se comprueban contra una lista exacta, no hay CORS y la página lleva una CSP estricta (sin código en línea, sin CDN, sin telemetría). Es un cliente fino de `harness.py`: cada cambio lo escriben los mismos subcomandos que usan la CLI y el panel, así que los tres muestran el mismo estado. Muestra la sesión de cada agente y puede iniciar la de Codex con su flujo de dispositivo (apruebas en tu propio navegador; a la página solo llegan el enlace y el código de un uso, en memoria y para la sesión que lo pidió); en los demás agentes muestra el comando que ejecutar en tu terminal. No abre terminales, no acepta rutas libres ni cambia el destino de las copias; restaurar exige el token de la vista previa y una confirmación explícita. Sin sudo ni cambios de cortafuegos.
 
 ## Windows (WSL2)
 
@@ -125,7 +125,7 @@ La interfaz web escucha solo en `127.0.0.1` (Windows alcanza el loopback de WSL 
 ## Límites
 
 - Sin orquestador, enrutador ni memoria propia: los agentes conservan sus permisos, modelos y sesiones.
-- La web es solo local (`127.0.0.1`), apagada por defecto y se cierra tras 30 minutos sin uso; no acepta rutas libres, no abre terminales ni inicia sesión de cuentas.
+- La web es solo local (`127.0.0.1`), apagada por defecto y se cierra tras 30 minutos sin uso; no acepta rutas libres, no abre terminales ni inicia sesión de cuentas salvo el flujo de dispositivo de Codex.
 - Pi no tiene sandbox de sistema ni aprobación por herramienta; AI Team no los simula.
 - El CI cubre solo el núcleo; qmllint y el smoke Wayland se ejecutan en local.
 - Los cambios se aplican a sesiones nuevas, nunca a las abiertas. Ver [SECURITY.md](SECURITY.md).
