@@ -86,7 +86,8 @@
 
   const toggle = (on, label, handler) => el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', disabled: pending, text: label, on: { click: handler } });
 
-  const section = (title, ...rows) => el('section', {}, el('h2', { tabindex: -1, text: title }), ...rows);
+  // Sin título (null) la sección no repite el encabezado de página; los h2 de sección no son enfocables.
+  const section = (title, ...rows) => el('section', {}, title ? el('h2', { text: title }) : null, ...rows);
   // Etiqueta a la izquierda (.grow) y todos los controles juntos en un .ctl alineado a la derecha, con la misma altura.
   const grow = (title, detail) => el('div', { class: 'grow' }, el('div', { text: title }), detail ? el('div', { class: 'muted', text: detail }) : null);
   const row = (label, ...cells) => {
@@ -121,7 +122,7 @@
 
   const agentPage = (agent) => [
     el('p', {}, el('a', { href: '#ajustes', text: tr('Volver a Ajustes') })),
-    section(agent.name, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)),
+    section(null, row(grow(agent.version || ''), ...agentBadges(agent), agentToggle(agent)),
       ...state.components.map((component) => {
         const target = (component.targets || []).find((item) => item.agent === agent.id);
         const issue = (agent.setupIssues || []).find((item) => item.component === component.id);
@@ -146,7 +147,7 @@
     const guard = state.team.usageGuard || { enabled: true, percent: 90 };
     const percent = el('input', { type: 'number', min: 50, max: 99, value: guard.percent, 'aria-label': tr('Porcentaje'), disabled: pending });
     const roles = Object.entries(state.team.roles || {});
-    return section(tr('Equipo'),
+    return section(null,
       row(grow(tr('Flujo GitHub por tarea')), toggle(state.team.githubFlow, state.team.githubFlow ? tr('Activada') : tr('Desactivada'), () => act('team-github', { enabled: !state.team.githubFlow }))),
       row(grow(tr('Programar 2')), toggle(state.team.secondCoder, state.team.secondCoder ? tr('Activada') : tr('Desactivada'), () => act('team-second-coder', { enabled: !state.team.secondCoder }))),
       row(grow(tr('Límite de consumo')), toggle(guard.enabled, guard.enabled ? tr('Activada') : tr('Desactivada'), () => act('usage-guard', { enabled: !guard.enabled, percent: guard.percent })),
@@ -159,7 +160,7 @@
   const meter = (label, value) => value === null || value === undefined ? null : el('div', { class: 'meter' },
     el('span', { class: 'muted', text: label }), el('progress', { max: 100, value, 'aria-label': label }), el('span', { class: 'pct', text: Math.round(value) + ' %' }));
 
-  const usageSection = () => section(tr('Consumo'),
+  const usageSection = () => section(null,
     ...(state.usage.length ? state.usage.map((usage) => {
       const meters = [meter(tr('5 h'), usage.five), meter(tr('Semanal'), usage.weekly)].filter(Boolean);
       return el('div', { class: 'row' }, grow(usage.name, usage.tier), meters.length ? el('div', { class: 'meters' }, ...meters) : null);
@@ -171,7 +172,7 @@
     const names = backups.map((name) => el('option', { value: name, text: name, selected: name === selectedBackup }));
     const chosen = selectedBackup || backups[0] || '';
     const confirm = el('input', { type: 'checkbox', id: 'confirm-restore', disabled: pending || !preview });
-    return section(tr('Memoria'),
+    return section(null,
       row(grow(tr('Respaldos automáticos'), state.memory.timer && state.memory.timer.detail), toggle(Boolean(settings.enabled), settings.enabled ? tr('Activada') : tr('Desactivada'), () => act('memory-schedule', { enabled: !settings.enabled }))),
       row(grow(tr('Proyectos con memoria'), String(state.memory.projectCount)), action(tr('Crear respaldo ahora'), 'memory-backup'), action(tr('Comprobar memoria'), 'memory-doctor')),
       row(grow(tr('Restaurar desde un respaldo'), backups.length ? tr('Solo se añaden memorias nuevas; nada se sobrescribe.') : tr('No hay respaldos en el destino configurado.')),
