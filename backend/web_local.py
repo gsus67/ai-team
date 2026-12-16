@@ -140,6 +140,8 @@ def _actions():
                       lambda p: ['set-agent', p['agent'], _flag(p['enabled'])]),
         'set-default-agent': ({'agent': lambda v: type(v) is str and (v == 'none' or v in _visible_agents())},
                               lambda p: ['set-default-agent', p['agent']]),
+        # Abre la terminal local con la CLI de ese agente; el harness exige que esté instalado y seleccionado.
+        'agent-open': ({'agent': _enum_of(_visible_agents)}, lambda p: ['launch', p['agent']]),
         'component': ({'component': _enum('superpowers', 'memory', 'local-tools', 'team'), 'action': _enum('enable', 'disable', 'verify')},
                       lambda p: [p['component'] + '-all', p['action']]),
         'usage-guard': ({'enabled': _boolean, 'percent': _integer(50, 99)},
@@ -216,7 +218,7 @@ def project(snapshot, sessions=None):
         'language': snapshot.get('language', 'es'), 'languagePreference': snapshot.get('languagePreference', 'system'),
         'pluginVersion': snapshot.get('pluginVersion', ''), 'needsReconnect': bool(snapshot.get('needsReconnect')),
         'needsReconcile': bool(snapshot.get('needsReconcile')), 'warning': snapshot.get('warning', ''),
-        'host': _pick(snapshot.get('host', {}), ('name', 'available', 'detail')),
+        'host': _pick(snapshot.get('host', {}), ('name', 'available', 'detail', 'canOpenTerminal')),
         'summary': snapshot.get('summary', {}),
         'agents': [{**_pick(row, ('id', 'name', 'installation', 'version', 'enabled', 'setupState', 'missingComponents', 'setupIssues')),
                     'session': sessions.get(row.get('id'), agent_login.UNKNOWN)}

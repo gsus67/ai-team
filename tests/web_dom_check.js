@@ -92,6 +92,7 @@ let expire = false;
 let loggedIn = true;
 let loginView = null;  // lo que el servidor devolvería como `login` de esta sesión
 const loginCalls = [];
+const openCalls = [];
 let statePolls = 0;
 const stateRequests = [];
 let serverDown = false;
@@ -127,6 +128,12 @@ const fetch = async (rawPath, options) => {
   if (path === '/api/backups') return reply(200, { ok: true, backups: [] });
   if (path === '/api/login') { loggedIn = true; return reply(200, { ok: true, csrf: 'c' }); }
   if (path === '/api/logout') return reply(200, { ok: true });
+  if (path === '/api/action' && JSON.parse(options.body).action === 'agent-open') {
+    const call = JSON.parse(options.body);
+    openCalls.push(call.params);
+    return call.params.agent === 'codex' ? reply(200, { ok: false, error: 'WSL sin cmd.exe' })
+      : reply(200, { ok: true, state, message: 'Lanzamiento solicitado' });
+  }
   if (path === '/api/action') return expire ? reply(401, { ok: false }) : reply(200, { ok: true, state, message: 'Hecho.' });
   throw new Error(path);
 };
@@ -387,6 +394,33 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   assert.deepStrictEqual(loginCalls, []);
   await go('#ajustes/claude-2');
   assert.ok(!app.textContent.includes('Se inicia en tu terminal'), 'sin instalar no hay inicio de sesión');
+
+  // «Abrir»: solo en agentes instalados y seleccionados, en la portada y en su página; dice qué pasó.
+  const openButtons = () => app.all('button').filter((node) => node.textContent === 'Abrir');
+  const status = () => document.getElementById('status').textContent;
+  await go('#portada');
+  assert.strictEqual(openButtons().length, 2, 'claude y codex; el resto no está seleccionado o no está instalado');
+  openButtons()[0].fire('click');
+  await settle();
+  assert.strictEqual(status(), 'Se pidió abrir una terminal.');
+  openButtons()[1].fire('click');
+  await settle();
+  assert.strictEqual(status(), 'WSL sin cmd.exe', 'el error se muestra tal cual');
+  for (const id of ['muse', 'claude-2']) {
+    await go(`#ajustes/${id}`);
+    assert.strictEqual(openButtons().length, 0, `${id}: sin botón`);
+  }
+  await go('#ajustes/claude');
+  assert.strictEqual(openButtons().length, 1);
+  openButtons()[0].fire('click');
+  await settle();
+  assert.strictEqual(JSON.stringify(openCalls), JSON.stringify([{ agent: 'claude' }, { agent: 'codex' }, { agent: 'claude' }]));
+
+  // Sin forma de abrir una terminal no se ofrece el botón.
+  state.host = { canOpenTerminal: false };
+  await go('#portada');
+  assert.strictEqual(openButtons().length, 0, 'sin terminal no hay «Abrir»');
+  delete state.host;
 
   // En pestaña normal (sin display-mode de app) la ventana no se toca.
   await go('#equipo');

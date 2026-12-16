@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -6,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'backend'))
 import native_launcher
@@ -92,6 +95,45 @@ class NativeLauncherTests(unittest.TestCase):
              self.assertRaises(native_launcher.LauncherError) as error:
             native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
         self.assertEqual(str(error.exception), str(native_launcher.tr('No hay Omarchy ni Swayshell para abrir la terminal.')))
+
+    def test_wsl_launch_uses_the_windows_terminal_without_a_shell(self):
+        tools = {'cmd.exe': '/mnt/c/cmd.exe', 'wsl.exe': '/mnt/c/wsl.exe'}
+        with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config'),
+                                     'WSL_DISTRO_NAME': 'Ubuntu'}, clear=True), \
+             patch.object(native_launcher.shutil, 'which', tools.get), \
+             patch.object(native_launcher.subprocess, 'Popen') as popen:
+            # cmd.exe sigue vivo pasado el plazo: se da por bueno.
+            popen.return_value.wait.side_effect = subprocess.TimeoutExpired('cmd.exe', 5)
+            native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
+        self.assertEqual(popen.call_args.args[0][:3], ['/mnt/c/cmd.exe', '/c', 'start'])
+        self.assertFalse(popen.call_args.kwargs.get('shell', False))
+        popen.return_value.wait.assert_called_once_with(timeout=5)
+
+    def test_wsl_opens_home_instead_of_a_windows_drive_folder(self):
+        tools = {'cmd.exe': '/mnt/c/cmd.exe', 'wsl.exe': '/mnt/c/wsl.exe'}
+        environ = {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config'), 'WSL_DISTRO_NAME': 'Ubuntu'}
+        for folder, expected in (('/mnt/c/Users/x', str(self.root)), ('/mnt/d', str(self.root)), ('/mnt/wsl/x', None)):
+            with self.subTest(folder=folder), patch.dict(os.environ, environ, clear=True), \
+                 patch.object(native_launcher.shutil, 'which', tools.get), \
+                 patch.object(native_launcher.os, 'getcwd', return_value=folder), \
+                 patch.object(native_launcher.subprocess, 'Popen') as popen:
+                popen.return_value.wait.return_value = 0
+                native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
+                packed = popen.call_args.args[0][-1]
+                argv = json.loads(zlib.decompress(base64.urlsafe_b64decode(packed + '=' * (-len(packed) % 4))))['argv']
+                self.assertEqual(argv[2] if argv[1] == '-C' else None, expected)
+
+    def test_wsl_launch_errors_are_clear(self):
+        tools = {'cmd.exe': '/c/cmd.exe', 'wsl.exe': '/c/wsl.exe'}
+        for distro, found, expected in (('Ubuntu', {}, 'cmd.exe'), ('a&b', tools, 'WSL_DISTRO_NAME')):
+            environ = {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config'), 'WSL_DISTRO_NAME': distro}
+            with self.subTest(expected=expected), patch.dict(os.environ, environ, clear=True), \
+                 patch.object(native_launcher.shutil, 'which', found.get), \
+                 patch.object(native_launcher.subprocess, 'Popen') as popen, \
+                 self.assertRaises(native_launcher.LauncherError) as error:
+                native_launcher.launch('/absolute/codex', 'codex', self.root / '.codex')
+            self.assertIn(expected, str(error.exception))
+            popen.assert_not_called()
 
     def test_terminal_cwd_uses_backend_cwd_outside_omarchy(self):
         bins = {'swayshellctl': '/x/swayshellctl', 'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}

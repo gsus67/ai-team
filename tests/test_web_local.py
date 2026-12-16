@@ -31,7 +31,7 @@ CODE = 'ABCD2345'
 FREE_PATH = '/' + 'srv/libre'  # ruta que nunca debe aceptarse
 FAKE_SNAPSHOT = {
     'language': 'es', 'languagePreference': 'system', 'pluginVersion': '9.9.9', 'needsReconnect': False, 'needsReconcile': False,
-    'host': {'name': 'omarchy', 'available': True, 'detail': '', 'cli': '/usr/bin/omarchy'},
+    'host': {'name': 'omarchy', 'available': True, 'detail': '', 'cli': '/usr/bin/omarchy', 'canOpenTerminal': True},
     'agents': [{'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': True, 'binary': '/usr/bin/claude',
                 'version': '1', 'setupState': 'ready', 'missingComponents': [], 'setupIssues': []}],
     'components': [{'id': 'memory', 'name': 'Memoria', 'enabled': True, 'targets': [], 'detail': ''}],
@@ -534,6 +534,8 @@ class ActionTests(WebCase):
             ('memory-backup',): ['memory-backup'],
             ('memory-schedule', ('enabled', True)): ['memory-schedule', 'true'],
             ('memory-doctor',): ['memory-doctor'],
+            ('agent-open', ('agent', 'claude')): ['launch', 'claude'],
+            ('agent-open', ('agent', 'pi')): ['launch', 'pi'],
         }
         for key, expected in table.items():
             self.calls.clear()
@@ -550,7 +552,10 @@ class ActionTests(WebCase):
                ('usage-guard', {'enabled': True, 'percent': 100}), ('usage-window', {'days': 14}), ('usage-window', {'days': '7'}),
                ('component', {'component': 'agent-install', 'action': 'enable'}), ('runtime-update', {'component': 'all'}),
                ('memory-backup', {'scheduled': True}), ('launch', {'agent': 'claude'}), ('authenticate-profile', {'agent': 'claude'}),
-               ('memory-configure', {'destination': FREE_PATH}), ('memory-export', {}), ('setup', {}), ('agent-install', {'agent': 'pi'})]
+               ('memory-configure', {'destination': FREE_PATH}), ('memory-export', {}), ('setup', {}), ('agent-install', {'agent': 'pi'}),
+               ('agent-open', {}), ('agent-open', {'agent': 'claude-2'}), ('agent-open', {'agent': '--role'}),
+               ('agent-open', {'agent': 'claude; calc'}), ('agent-open', {'agent': ['claude']}),
+               ('agent-open', {'agent': 'claude', 'role': 'code'})]
         for name, params in bad:
             response, data = self.act(name, params, cookie=cookie, csrf=csrf)
             self.assertEqual(response.status, 400, (name, params))
@@ -559,7 +564,7 @@ class ActionTests(WebCase):
             self.assertEqual(self.request('POST', '/api/action', body, cookie=cookie, csrf=csrf)[0].status, 400, body)
         self.assertEqual(self.calls, [])
 
-    def test_the_table_exposes_no_terminals_accounts_free_paths_or_destinations(self):
+    def test_the_table_exposes_no_accounts_free_paths_or_destinations(self):
         names = set(web_local._actions()) | set(web_local.RESTORE_ACTIONS)
         for forbidden in ('launch', 'launch-default', 'authenticate-profile', 'pi-auth', 'memory-configure', 'memory-export',
                           'agent-install', 'agent-uninstall', 'setup', 'launcher-menu', 'prepare-agent'):
@@ -576,6 +581,13 @@ class ActionTests(WebCase):
         self.assertEqual(self.request('POST', '/api/logout', {}, cookie=cookie)[0].status, 403)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.request('POST', '/api/action', body, cookie=cookie, csrf=csrf)[0].status, 200)
+
+    def test_opening_an_agent_requires_csrf_and_same_origin(self):
+        cookie, csrf = self.session()
+        body = {'action': 'agent-open', 'params': {'agent': 'claude'}}
+        self.assertEqual(self.request('POST', '/api/action', body, cookie=cookie)[0].status, 403)
+        self.assertEqual(self.request('POST', '/api/action', body, cookie=cookie, csrf=csrf, origin='http://evil.test')[0].status, 403)
+        self.assertEqual(self.calls, [])
 
     def test_csrf_token_is_only_given_to_a_session(self):
         response, data = self.request('GET', '/api/session')

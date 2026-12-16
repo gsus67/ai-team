@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -41,6 +42,7 @@ class NoHostCli(unittest.TestCase):
         self.assertEqual((code, reply['ok'], host['name'], host['available']), (0, True, 'none', False))
         self.assertIn('Desktop host unavailable', host['detail'])
         self.assertEqual(host['cli'], '')
+        self.assertFalse(host['canOpenTerminal'])
 
     def test_read_only_and_memory_commands_answer_without_a_traceback(self):
         for args in (('memory-doctor',), ('memory-backup',), ('memory-export',), ('launch-default',), ('launch', 'claude')):
@@ -91,6 +93,38 @@ class NoHostCli(unittest.TestCase):
         code, reply = self.run_cli('launch', 'claude')
         self.assertEqual((code, reply['ok']), (1, False))
         self.assertTrue('Omarchy' in reply['error'] and 'Swayshell' in reply['error'], reply['error'])
+
+    def test_wsl_opens_the_selected_profile_through_the_windows_terminal(self):
+        ran, asked = self.root / 'ran', self.root / 'asked'
+        for name, body in (('claude', f'echo "$PWD" > "{ran}"'),
+                           ('cmd.exe', f'printf "%s\\n" "$@" > "{asked}.tmp"; /usr/bin/mv "{asked}.tmp" "{asked}"'),
+                           ('wsl.exe', 'exit 0')):
+            script = self.bin / name
+            script.write_text(f'#!/bin/sh\n{body}\n'); script.chmod(0o755)
+        settings = self.root / 'config/omarchy-ai-team/settings.json'
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({'schemaVersion': 1, 'agents': {'claude': True}, 'defaultAgent': 'claude'}))
+        self.env['WSL_DISTRO_NAME'] = 'Ubuntu'
+        _, reply = self.run_cli('status')
+        self.assertTrue(reply['data']['launcher']['canLaunch'])
+        self.assertIn('Windows terminal', reply['data']['launcher']['detail'])
+        self.assertIn('Windows terminal', reply['data']['host']['detail'])
+        code, reply = self.run_cli('launch', 'claude')
+        self.assertEqual((code, reply['ok']), (0, True), reply.get('error'))
+        for _ in range(100):  # the terminal is detached from the backend
+            if asked.exists():
+                break
+            time.sleep(0.05)
+        args = asked.read_text().splitlines()
+        self.assertEqual(args[:3], ['/c', 'start', ''])
+        # What wsl.exe --exec would run inside the new window.
+        subprocess.run(args[args.index('--exec') + 1:], env={'PATH': str(self.bin)}, cwd='/', timeout=60, check=True)
+        self.assertEqual(ran.read_text().strip(), os.getcwd())
+        self.assertTrue(self.run_cli('status')[1]['data']['host']['canOpenTerminal'])
+        (self.bin / 'cmd.exe').write_text('#!/bin/sh\nexit 1\n')
+        code, reply = self.run_cli('launch', 'claude')
+        self.assertEqual((code, reply['ok']), (1, False))
+        self.assertIn('cmd.exe', reply['error'])
 
 
 class XdgPaths(unittest.TestCase):

@@ -119,7 +119,7 @@ class AfterUpdateTests(unittest.TestCase):
         self.assertEqual(code, 0)
         host = dict(reply['data']['host'])
         self.assertFalse(host.pop('wsl')['verified'])
-        self.assertEqual(host, {'name': 'swayshell', 'version': '', 'cli': cli, 'available': True, 'detail': ''})
+        self.assertEqual(host, {'name': 'swayshell', 'version': '', 'cli': cli, 'available': True, 'detail': '', 'canOpenTerminal': True})
         self.assertEqual(reply['data']['omarchyVersion'], '')
 
     def test_unchanged_version_does_no_work(self):
