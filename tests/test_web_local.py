@@ -994,6 +994,81 @@ class StaticAssetTests(unittest.TestCase):
         import translation_guard
         self.assertEqual(translation_guard.check(ROOT), [])
 
+    def test_navigation_uses_a_closed_list_of_hash_routes_and_marks_the_current_page(self):
+        script = (ROOT / 'web/app.js').read_text()
+        self.assertIn("const PAGES = ['portada', 'equipo', 'consumo', 'memoria', 'ajustes'];", script)
+        self.assertIn('PAGES.includes(name) ? name : PAGES[0]', script)  # un # desconocido cae en la portada
+        self.assertIn("state.agents.find((agent) => agent.id === sub)", script)  # el agente sale de la lista del estado
+        self.assertIn("el('nav', { 'aria-label': tr('Navegación') }", script)
+        self.assertIn("'aria-current': route.page === page ? 'page' : false", script)
+        self.assertIn("addEventListener('hashchange'", script)
+        self.assertRegex(script, r"if \(target\) target\.focus\(\)")  # el foco se recupera tras repintar
+        # el hash nunca se pinta: solo se compara con la lista cerrada
+        self.assertNotRegex(script, r'location\.hash[^;\n]*\b(text|href)\b')
+        css = (ROOT / 'web/style.css').read_text()
+        self.assertRegex(css, r'\.shell \{[^}]*grid-template-columns: 11rem')  # barra lateral en ancho
+        self.assertRegex(css, r'@media \(max-width: 44rem\) \{[^@]*?\bnav \{[^}]*flex-direction: row')  # fila superior en estrecho
+        self.assertRegex(css, r'\.content \{[^}]*max-width: 60rem')
+
+    def test_state_badges_carry_text_and_not_only_color(self):
+        script = (ROOT / 'web/app.js').read_text()
+        for kind, text in (('ok', 'Instalado'), ('warn', 'No instalado'), ('ok', 'Conectado'), ('warn', 'Pendiente'), ('bad', 'Error')):
+            self.assertIn(f"badge('{kind}', tr('{text}'))", script)
+        self.assertIn("el('span', { class: 'badge ' + kind, text })", script)
+        css = (ROOT / 'web/style.css').read_text()
+        for kind in ('ok', 'warn', 'bad'):
+            self.assertRegex(css, rf'\.badge\.{kind}::before \{{ content: ')  # además del color, un glifo
+
+    @staticmethod
+    def _palettes():
+        css = (ROOT / 'web/style.css').read_text()
+        dark_at = css.index('@media (prefers-color-scheme: dark)')
+        light_block = css[:dark_at]
+        dark_block = css[dark_at:css.index('\n}\n', dark_at)]
+
+        def rgb(value):
+            if value == 'white':
+                return (1.0, 1.0, 1.0)
+            h, s, l = (float(n) for n in re.fullmatch(r'hsl\((\d+) (\d+)% (\d+)%\)', value).groups())
+            h, s, l = h / 360, s / 100, l / 100
+            q = l * (1 + s) if l < 0.5 else l + s - l * s
+            p = 2 * l - q
+
+            def channel(t):
+                t %= 1
+                return p + (q - p) * 6 * t if t < 1 / 6 else q if t < 1 / 2 else p + (q - p) * (2 / 3 - t) * 6 if t < 2 / 3 else p
+            return (channel(h + 1 / 3), channel(h), channel(h - 1 / 3))
+
+        light = {name: rgb(value) for name, value in re.findall(r'--([\w-]+): (hsl\([^)]*\)|white);', light_block)}
+        dark = {**light, **{name: rgb(value) for name, value in re.findall(r'--([\w-]+): (hsl\([^)]*\)|white);', dark_block)}}
+        return {'claro': light, 'oscuro': dark}
+
+    @staticmethod
+    def _contrast(a, b):
+        def luminance(color):
+            return sum(weight * (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4) for weight, c in zip((0.2126, 0.7152, 0.0722), color))
+        high, low = sorted((luminance(a), luminance(b)), reverse=True)
+        return (high + 0.05) / (low + 0.05)
+
+    def test_the_palette_meets_wcag_aa_in_light_and_dark(self):
+        text_pairs = [('fg', 'bg'), ('fg', 'card'), ('muted', 'bg'), ('muted', 'card'), ('fg', 'control'), ('fg', 'control-hover'),
+                      ('fg', 'notice'), ('fg', 'danger'), ('on-accent', 'accent'), ('on-accent', 'accent-hover'), ('accent', 'bg'), ('accent', 'card'),
+                      ('ok', 'ok-bg'), ('warn', 'warn-bg'), ('bad', 'bad-bg'), ('fg', 'line')]
+        ui_pairs = [('control-border', 'bg'), ('control-border', 'card'), ('accent', 'bg'), ('bad', 'danger')]
+        for scheme, palette in self._palettes().items():
+            for first, second in text_pairs:
+                self.assertGreaterEqual(self._contrast(palette[first], palette[second]), 4.5, f'{scheme}: {first}/{second}')
+            for first, second in ui_pairs:
+                self.assertGreaterEqual(self._contrast(palette[first], palette[second]), 3.0, f'{scheme}: {first}/{second}')
+
+    def test_the_windows_launcher_opens_the_app_window_at_960_by_760_and_stays_crlf_ascii(self):
+        raw = (ROOT / 'windows/ai-team-web.cmd').read_bytes()
+        raw.decode('ascii')
+        self.assertNotIn(b'\n', raw.replace(b'\r\n', b''))
+        lines = [line for line in raw.decode().split('\r\n') if '--app=%URL%' in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('--window-size=960,760', lines[0])
+
 
 class ProcessTests(unittest.TestCase):
     """Servidor real en otro proceso, con HOME/XDG temporales."""
