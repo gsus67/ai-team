@@ -58,7 +58,18 @@ const document = {
 };
 const windowListeners = {};
 let scrolls = 0;
-const window = { addEventListener: (name, handler) => { windowListeners[name] = handler; }, scrollTo: () => { scrolls += 1; } };
+let standalone = false;
+const resizes = [];
+const window = {
+  addEventListener: (name, handler) => { windowListeners[name] = handler; }, scrollTo: () => { scrolls += 1; },
+  // Ventana de aplicación simulada: marco de 16x60 px.
+  matchMedia: (query) => ({ matches: standalone && query === '(display-mode: standalone)' }),
+  getComputedStyle: () => ({ fontSize: '16px' }),
+  screen: { availWidth: 1920, availHeight: 1000 },
+  innerWidth: 960, innerHeight: 700, outerWidth: 976, outerHeight: 760,
+  resizeTo: (width, height) => { resizes.push([width, height]); window.outerWidth = width; window.outerHeight = height; window.innerWidth = width - 16; window.innerHeight = height - 60; },
+};
+app.getBoundingClientRect = () => ({ height: 500 });
 const location = { hash: '' };
 
 const agents = [
@@ -90,10 +101,11 @@ const fetch = async (path) => {
 const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 const active = () => document.activeElement;
 const button = (label) => app.all('button').find((node) => node.textContent === label);
+const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const go = async (hash) => { location.hash = hash; windowListeners.hashchange(); await settle(); };
 
 (async () => {
-  vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { document, window, location, fetch, Promise, setTimeout });
+  vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { document, window, location, fetch, Promise, setTimeout, clearTimeout });
   await settle();
   assert.strictEqual(active().tag, 'h2', 'al entrar el foco va al encabezado');
   const entry = active();
@@ -148,5 +160,28 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   await settle();
   assert.strictEqual(active().tag, 'h2');
   assert.notStrictEqual(active().textContent, 'Salir');
+
+  // En pestaña normal (sin display-mode de app) la ventana no se toca.
+  await go('#equipo');
+  await later(200);
+  assert.deepStrictEqual(resizes, [], 'en una pestaña normal no se redimensiona');
+
+  // Como ventana de aplicación se ajusta al contenido: 46rem de ancho y su alto, más el marco; una sola vez.
+  standalone = true;
+  await go('#consumo');
+  await later(200);
+  assert.deepStrictEqual(resizes, [[46 * 16 + 16, 500 + 60]], 'ajusta al contenido más el marco');
+  await go('#memoria');
+  await later(200);
+  assert.strictEqual(resizes.length, 1, 'sin cambios mayores de 8 px no vuelve a redimensionar');
+  app.getBoundingClientRect = () => ({ height: 5000 });
+  await go('#ajustes');
+  await later(200);
+  assert.strictEqual(resizes.length, 2);
+  assert.strictEqual(resizes[1][1], 900 + 60, 'el alto se limita al 90 % de la pantalla útil');
+  window.resizeTo = () => { throw new Error('sin permiso'); };
+  app.getBoundingClientRect = () => ({ height: 300 });
+  await go('#portada');
+  await later(200);
   console.log('OK');
 })().catch((error) => { console.error(error); process.exit(1); });
