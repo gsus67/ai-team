@@ -1,21 +1,37 @@
 /* Aspecto cercano al panel QML: una columna estrecha y centrada, tarjetas, filas de una línea e interruptores.
-   Solo colores del sistema (Canvas, AccentColor…) y color-mix: sigue el tema claro/oscuro sin literales. */
+   Colores del sistema (Canvas, AccentColor…) y color-mix, más el rojo con nombre solo para el error:
+   sigue el tema claro/oscuro sin literales hexadecimales. Los valores por defecto sin color-mix/AccentColor
+   garantizan foco y estados visibles en navegadores que no los soporten. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   --fg: CanvasText;
   --bg: Canvas;
-  --accent: AccentColor;
-  --on-accent: AccentColorText;
+  --accent: Highlight;
+  --on-accent: HighlightText;
+  --accent-hover: var(--accent);
   --muted: color-mix(in srgb, CanvasText 60%, Canvas);
   --card: color-mix(in srgb, CanvasText 5%, Canvas);
   --line: color-mix(in srgb, CanvasText 14%, Canvas);
   --control: color-mix(in srgb, CanvasText 9%, Canvas);
   --control-hover: color-mix(in srgb, CanvasText 16%, Canvas);
-  --notice: color-mix(in srgb, AccentColor 18%, Canvas);
+  --control-border: GrayText;
+  --notice: var(--control);
   --danger: color-mix(in srgb, red 26%, Canvas);
   --radius: 0.75rem;
   --radius-small: 0.5rem;
+}
+@supports (color: AccentColor) {
+  :root { --accent: AccentColor; --on-accent: AccentColorText; }
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root { --control-border: color-mix(in srgb, CanvasText 40%, Canvas); }
+}
+@supports (color: AccentColor) and (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --notice: color-mix(in srgb, AccentColor 18%, Canvas);
+    --accent-hover: color-mix(in srgb, AccentColor 82%, CanvasText);
+  }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font-size: 0.95rem; line-height: 1.35; }
@@ -28,9 +44,10 @@ p { margin: 0.4rem 0; }
 /* Cabecera de estado */
 header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .bar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; border-radius: var(--radius-small); background: var(--notice); }
-#status:empty { display: none; }
+#status { margin: 0.7rem 0 0.3rem; padding: 0.45rem 0.8rem; min-height: 2.2rem; border-radius: var(--radius-small); background: var(--notice); }
+#status:empty { background: transparent; }
 #status.error { background: var(--danger); }
+#status.error:empty { background: transparent; }
 
 /* Tarjetas y filas */
 section { margin: 0.9rem 0; padding: 0 0.9rem 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -39,7 +56,8 @@ h2 + .row { border-top: 0; }
 .row .grow { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
 
 /* Controles */
-button, select, input { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--line); border-radius: var(--radius-small); padding: 0.3rem 0.75rem; }
+button, select, input { font: inherit; color: inherit; background: var(--control); border: 1px solid var(--control-border); border-radius: var(--radius-small); padding: 0.3rem 0.75rem; }
+select { max-width: 100%; min-width: 0; }
 button { cursor: pointer; }
 button:hover:not(:disabled) { background: var(--control-hover); }
 button:disabled, select:disabled, input:disabled { opacity: 0.5; cursor: default; }
@@ -51,7 +69,7 @@ progress { width: 5.5rem; vertical-align: middle; accent-color: var(--accent); }
 /* Interruptor: el botón aria-pressed suelto es una píldora que se tiñe al activarse */
 .row > button[aria-pressed] { border-radius: 999px; padding: 0.25rem 0.85rem; }
 button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hover); }
 
 /* Botones segmentados: opciones unidas en un solo bloque */
 .row > .bar { gap: 0; flex-wrap: nowrap; }
