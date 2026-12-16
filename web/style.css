@@ -141,5 +141,5 @@ button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hove
   button, select, input { transition: background-color 0.12s, opacity 0.12s; }
 }
 @media (forced-colors: active) {
-  nav a[aria-current], button[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  nav a[aria-current], button[aria-pressed="true"], button[aria-pressed="true"]:hover:not(:disabled) { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
 }

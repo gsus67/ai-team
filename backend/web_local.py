@@ -214,7 +214,9 @@ def project(snapshot):
         'agents': [{**_pick(row, ('id', 'name', 'installation', 'version', 'enabled', 'setupState', 'missingComponents', 'setupIssues'))}
                    for row in snapshot.get('agents', [])],
         'components': [{**_pick(row, ('id', 'name', 'enabled', 'selectedCount', 'connectedCount', 'activeCount', 'detail')),
-                        'targets': [_pick(t, ('agent', 'name', 'installed', 'enabled', 'verified', 'available', 'detail'))
+                        # blocked/failed: solo booleanos (el texto del último error no sale del servidor)
+                        'targets': [{**_pick(t, ('agent', 'name', 'installed', 'enabled', 'verified', 'available', 'detail')),
+                                     'blocked': bool(t.get('blocked')), 'failed': bool(t.get('lastError'))}
                                     for t in row.get('targets', [])]}
                        for row in snapshot.get('components', [])],
         'goals': [_pick(row, ('id', 'name', 'enabled', 'state', 'line')) for row in snapshot.get('goals', [])],
