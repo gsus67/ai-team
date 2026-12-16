@@ -264,18 +264,36 @@
 
   // Como ventana de aplicación (--app / standalone) la ventana se ajusta al contenido; en una pestaña normal no hace nada.
   // Solo se llama tras pintar (nunca desde un evento resize), así que ajustarse a sí misma no provoca bucle.
+  // Dos pasos únicos: primero el ancho y, tras el reflow, el alto (el texto ajusta de línea según el ancho).
+  // Si el tamaño actual ya no es el que aplicó la última vez, la persona cambió la ventana a mano y no se toca.
+  // Con zoom o pantalla escalada (devicePixelRatio distinto de 1) el marco (px de pantalla) y el contenido (px CSS)
+  // no se pueden sumar sin error, y reajustar haría crecer la ventana en cada pintado: no se ajusta.
   const FIT_REM = 46;
+  const FIT_TOLERANCE = 8;
   let fitTimer = null;
+  let lastFit = null;
   const fitWindow = () => {
     try {
       const asApp = typeof window.matchMedia === 'function' && ['standalone', 'minimal-ui', 'window-controls-overlay'].some((mode) => window.matchMedia('(display-mode: ' + mode + ')').matches);
-      if (!asApp || typeof window.resizeTo !== 'function') return;
+      if (!asApp || typeof window.resizeTo !== 'function' || (window.devicePixelRatio || 1) !== 1) return;
+      const userResized = () => lastFit !== null && (Math.abs(window.outerWidth - lastFit.width) > FIT_TOLERANCE || Math.abs(window.outerHeight - lastFit.height) > FIT_TOLERANCE);
+      if (userResized()) return;
+      const fitHeight = () => {
+        try {
+          if (userResized()) return;
+          const height = Math.round(Math.min(app.getBoundingClientRect().height, window.screen.availHeight * 0.9) + window.outerHeight - window.innerHeight);
+          if (Math.abs(height - window.outerHeight) <= FIT_TOLERANCE) return;
+          lastFit = { width: window.outerWidth, height };
+          window.resizeTo(window.outerWidth, height);
+        } catch (error) { /* sin permiso para redimensionar: la ventana queda como está */ }
+      };
       const rem = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
-      const chromeW = window.outerWidth - window.innerWidth;
-      const chromeH = window.outerHeight - window.innerHeight;
-      const width = Math.round(Math.min(FIT_REM * rem, window.screen.availWidth) + chromeW);
-      const height = Math.round(Math.min(app.getBoundingClientRect().height, window.screen.availHeight * 0.9) + chromeH);
-      if (Math.abs(width - window.outerWidth) > 8 || Math.abs(height - window.outerHeight) > 8) window.resizeTo(width, height);
+      const width = Math.round(Math.min(FIT_REM * rem, window.screen.availWidth) + window.outerWidth - window.innerWidth);
+      if (Math.abs(width - window.outerWidth) <= FIT_TOLERANCE) return fitHeight();
+      lastFit = { width, height: window.outerHeight };
+      window.resizeTo(width, window.outerHeight);
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(fitHeight);
+      else setTimeout(fitHeight, 16);
     } catch (error) { /* sin permiso para redimensionar: la ventana queda como está */ }
   };
   const scheduleFit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitWindow, 120); };

@@ -1014,7 +1014,8 @@ class StaticAssetTests(unittest.TestCase):
         self.assertNotRegex(css, r'(body|main) \{[^}]*min-height')  # sin altura mínima: la ventana puede ajustarse
         self.assertIn('const FIT_REM = 46;', script)  # mismo ancho que main en el CSS
         self.assertIn('(display-mode: ', script)
-        self.assertIn('window.resizeTo(width, height)', script)
+        self.assertIn('window.resizeTo(width, window.outerHeight)', script)
+        self.assertIn('window.resizeTo(window.outerWidth, height)', script)
         self.assertNotRegex(script, r"addEventListener\('resize'")  # no reacciona a su propio resize
 
     @unittest.skipUnless(shutil.which('node'), 'node no está instalado')

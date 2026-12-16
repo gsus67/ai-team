@@ -166,19 +166,50 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   await later(200);
   assert.deepStrictEqual(resizes, [], 'en una pestaña normal no se redimensiona');
 
-  // Como ventana de aplicación se ajusta al contenido: 46rem de ancho y su alto, más el marco; una sola vez.
+  // Como ventana de aplicación se ajusta al contenido: 46rem de ancho y su alto, más el marco; en dos pasos.
   standalone = true;
   await go('#consumo');
   await later(200);
-  assert.deepStrictEqual(resizes, [[46 * 16 + 16, 500 + 60]], 'ajusta al contenido más el marco');
+  assert.deepStrictEqual(resizes, [[46 * 16 + 16, 760], [46 * 16 + 16, 500 + 60]], 'ancho primero y después el alto más el marco');
   await go('#memoria');
   await later(200);
-  assert.strictEqual(resizes.length, 1, 'sin cambios mayores de 8 px no vuelve a redimensionar');
+  assert.strictEqual(resizes.length, 2, 'sin cambios mayores de 8 px no vuelve a redimensionar');
   app.getBoundingClientRect = () => ({ height: 5000 });
   await go('#ajustes');
   await later(200);
-  assert.strictEqual(resizes.length, 2);
-  assert.strictEqual(resizes[1][1], 900 + 60, 'el alto se limita al 90 % de la pantalla útil');
+  assert.strictEqual(resizes.length, 3);
+  assert.strictEqual(resizes[2][1], 900 + 60, 'el alto se limita al 90 % de la pantalla útil');
+  // El alto depende del ancho: se ajusta el ancho, se espera al reflow y se mide el alto en un segundo paso.
+  const before = resizes.length;
+  window.getComputedStyle = () => ({ fontSize: '20px' });
+  app.getBoundingClientRect = () => ({ height: window.innerWidth >= 900 ? 400 : 700 });
+  await go('#equipo');
+  await later(200);
+  assert.deepStrictEqual(resizes.slice(before), [[46 * 20 + 16, 960], [46 * 20 + 16, 400 + 60]], 'ancho primero y alto medido tras el reflow');
+  await go('#memoria');
+  await later(200);
+  assert.strictEqual(resizes.length, before + 2, 'ya ajustada: no vuelve a redimensionar');
+
+  // Si la persona cambia el tamaño a mano, no se reajusta.
+  const manual = [window.outerWidth, window.outerHeight, window.innerWidth, window.innerHeight];
+  window.outerWidth = 1400; window.innerWidth = 1384; window.outerHeight = 800; window.innerHeight = 740;
+  await go('#consumo');
+  await later(200);
+  assert.strictEqual(resizes.length, before + 2, 'tamaño cambiado a mano: no se reajusta');
+  [window.outerWidth, window.outerHeight, window.innerWidth, window.innerHeight] = manual;
+
+  // Con devicePixelRatio distinto de 1 no se ajusta (el marco y el contenido no están en la misma unidad): no crece.
+  window.getComputedStyle = () => ({ fontSize: '16px' });
+  window.devicePixelRatio = 2;
+  for (const page of ['#portada', '#equipo', '#portada']) {
+    await go(page);
+    await later(200);
+  }
+  assert.strictEqual(resizes.length, before + 2, 'con zoom o pantalla escalada no crece entre pintados');
+  window.devicePixelRatio = 1;
+  await go('#ajustes');
+  await later(200);
+  assert.ok(resizes.length > before + 2, 'con devicePixelRatio 1 sí se ajusta');
   window.resizeTo = () => { throw new Error('sin permiso'); };
   app.getBoundingClientRect = () => ({ height: 300 });
   await go('#portada');
