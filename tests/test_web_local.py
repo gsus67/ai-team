@@ -21,8 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
 
+import agent_login
 import state_confinement
 import web_local
+from fake_codex import CODE as DEVICE_CODE, FakeCodex, alive
 from runtime_guard import lease
 
 CODE = 'ABCD2345'
@@ -84,11 +86,11 @@ class WebCase(unittest.TestCase):
         self.outcome = {'ok': True, 'message': 'Hecho.', 'error': '', 'data': {}, 'operation': None}
         self.start_server()
 
-    def start_server(self, runner=None, snapshots=None, tracked=False):
+    def start_server(self, runner=None, snapshots=None, tracked=False, logins=None):
         listener = web_local.make_listener()
         self.server = web_local.Server(listener, self.state, runner=None if tracked else runner or self.run_step,
                                        snapshots=snapshots or web_local.Snapshots(source=lambda: FAKE_SNAPSHOT),
-                                       lock_path=self.root / 'action.lock')
+                                       lock_path=self.root / 'action.lock', logins=logins)
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
         thread.start()
@@ -469,7 +471,7 @@ class ErrorHandlingTests(WebCase):
         config = Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team'
         config.mkdir(parents=True, exist_ok=True)
         (config / 'settings.json').write_text('{esto no es json')
-        self.start_server(snapshots=web_local.Snapshots())  # panel_snapshot real
+        self.start_server(snapshots=web_local.Snapshots(sessions=lambda rows: {}))  # panel_snapshot real, sin consultar CLI de sesión
         cookie, _ = self.session()
         response, data = self.request('GET', '/api/state', cookie=cookie)
         self.assertEqual(response.status, 500)
@@ -1262,7 +1264,8 @@ class ProcessTests(unittest.TestCase):
         import harness
         state = web_local.WebState(CODE)
         listener = web_local.make_listener()
-        server = web_local.Server(listener, state, lock_path=self.root / 'action.lock')  # runner real: harness.py
+        server = web_local.Server(listener, state, lock_path=self.root / 'action.lock',
+                                  snapshots=web_local.Snapshots(sessions=lambda rows: {}))  # runner real: harness.py; nunca las CLI de sesión
         thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
         thread.start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(5)))
@@ -1305,6 +1308,272 @@ class ServeSocketTests(unittest.TestCase):
             with self.assertRaises(Stop):
                 web_local.serve(7, 60, 60)
         self.assertEqual(calls, [(socket.AF_INET, socket.SOCK_STREAM, 0, 7)])
+
+
+class LoginTests(WebCase):
+    """Inicio de sesión de Codex y estado de sesión; siempre con un `codex` falso, nunca el binario real."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeCodex(self.root / 'fakebin')
+        self.cookie, self.csrf = self.session()  # el código es de un solo uso: la sesión vale para los servidores siguientes
+        self.restart()
+
+    def restart(self, **kwargs):
+        logins = agent_login.Logins(resolve=lambda: str(self.fake.binary), **kwargs)
+        self.addCleanup(logins.stop)
+        self.start_server(logins=logins)
+        return logins
+
+    def start(self, confirm=False, **kwargs):
+        kwargs.setdefault('cookie', self.cookie)
+        kwargs.setdefault('csrf', self.csrf)
+        return self.act('agent-login-start', {'agent': 'codex', 'confirm': confirm}, **kwargs)
+
+    def cancel(self, **kwargs):
+        kwargs.setdefault('cookie', self.cookie)
+        kwargs.setdefault('csrf', self.csrf)
+        return self.act('agent-login-cancel', {}, **kwargs)
+
+    def current(self, cookie=None):
+        response, data = self.request('GET', '/api/state', cookie=cookie or self.cookie)
+        self.assertEqual(response.status, 200, data)
+        return data['login']
+
+    def wait_for(self, phases, cookie=None, timeout=10):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            view = self.current(cookie)
+            if view and view['phase'] in phases:
+                return view
+            time.sleep(0.05)
+        self.fail(f'fase {self.current(cookie)} no está en {phases}')
+
+    def all_dead(self):
+        return not any(alive(pid) for pid in self.fake.pids())
+
+    def other_session(self):
+        sid = 'B' * 43
+        self.state._sessions[sid] = {'csrf': 'C' * 43, 'created': self.clock(), 'last': self.clock()}
+        return sid, 'C' * 43
+
+    def test_start_runs_the_exact_argv_and_shows_only_phase_url_and_code(self):
+        response, data = self.start()
+        self.assertEqual(response.status, 200, data)
+        view = self.wait_for(('waiting',))
+        self.assertEqual(view, {'agent': 'codex', 'phase': 'waiting', 'url': 'https://auth.openai.com/codex/device', 'code': DEVICE_CODE})
+        self.assertEqual(self.fake.argv(), ["['login', 'status']", "['login', '--device-auth']"])
+        self.assertEqual(self.calls, [])  # no pasa por la tabla de acciones ni por el ejecutor
+
+    def test_it_needs_a_session_and_the_csrf_token(self):
+        self.assertEqual(self.start(cookie='A' * 43, csrf='X' * 43)[0].status, 401)
+        self.assertEqual(self.act('agent-login-start', {'agent': 'codex', 'confirm': False}, cookie='', csrf='')[0].status, 401)
+        self.assertEqual(self.act('agent-login-cancel', {}, cookie='', csrf='')[0].status, 401)
+        self.assertEqual(self.start(csrf='X' * 43)[0].status, 403)
+        self.assertEqual(self.cancel(csrf='X' * 43)[0].status, 403)
+        self.assertEqual(self.act('agent-login-start', {'agent': 'codex', 'confirm': False}, cookie=self.cookie, csrf='')[0].status, 403)
+        self.assertEqual(self.fake.argv(), [])
+
+    def test_parameters_are_validated(self):
+        for name, params in (('agent-login-start', {'agent': 'claude', 'confirm': False}), ('agent-login-start', {'agent': 'codex'}),
+                             ('agent-login-start', {'agent': 'codex', 'confirm': 'yes'}),
+                             ('agent-login-start', {'agent': 'codex', 'confirm': False, 'extra': 1}),
+                             ('agent-login-start', {'agent': 'codex-2', 'confirm': False}), ('agent-login-cancel', {'x': 1})):
+            self.assertEqual(self.act(name, params, cookie=self.cookie, csrf=self.csrf)[0].status, 400, (name, params))
+        self.assertEqual(self.fake.argv(), [])
+
+    def test_a_second_job_is_a_409_and_launches_nothing(self):
+        self.assertEqual(self.start()[0].status, 200)
+        self.wait_for(('waiting',))
+        response, data = self.start(confirm=True)
+        self.assertEqual(response.status, 409)
+        self.assertEqual(self.fake.argv().count("['login', '--device-auth']"), 1)
+        self.assertNotIn(DEVICE_CODE, json.dumps(data))
+
+    def test_another_web_session_neither_sees_nor_stops_the_job(self):
+        self.start()
+        self.wait_for(('waiting',))
+        sid, csrf = self.other_session()
+        self.assertIsNone(self.current(sid))
+        response, data = self.start(cookie=sid, csrf=csrf)
+        self.assertEqual(response.status, 409)
+        self.assertNotIn(DEVICE_CODE, json.dumps(data))
+        response, data = self.cancel(cookie=sid, csrf=csrf)
+        self.assertEqual(response.status, 200)
+        self.assertIsNone(data['login'])
+        self.assertNotIn(DEVICE_CODE, json.dumps(data))
+        self.assertEqual(self.current()['phase'], 'waiting')
+        self.assertFalse(self.all_dead())
+
+    def test_the_code_is_not_in_the_state_of_other_sessions_even_through_the_shared_cache(self):
+        self.start()
+        self.wait_for(('waiting',))
+        sid, _ = self.other_session()
+        data = self.request('GET', '/api/state', cookie=sid)[1]
+        self.assertNotIn(DEVICE_CODE, json.dumps(data))
+        self.assertNotIn('auth.openai.com', json.dumps(data))
+
+    def test_cancel_ends_the_job_and_every_process(self):
+        self.start()
+        self.wait_for(('waiting',))
+        self.assertEqual(len(self.fake.pids()), 2)
+        response, data = self.cancel()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(data['login']['phase'], 'cancelled')
+        self.assertEqual(set(data['login']), {'agent', 'phase', 'message'})
+        self.assertNotIn(DEVICE_CODE, json.dumps(data))
+        self.assertTrue(self.all_dead())
+        self.assertIsNone(self.cancel()[1]['login'])  # al reconocerlo se olvida
+        self.assertEqual(self.start()[0].status, 200)  # y se puede volver a empezar
+
+    def test_the_job_expires_and_leaves_no_process(self):
+        self.restart(ttl=0.5)
+        self.start()
+        view = self.wait_for(('waiting', 'expired'))
+        view = self.wait_for(('expired',))
+        self.assertEqual(set(view), {'agent', 'phase', 'message'})
+        self.assertTrue(view['message'])
+        self.assertTrue(self.all_dead())
+
+    def test_an_approved_login_ends_done(self):
+        self.start()
+        self.wait_for(('waiting',))
+        self.fake.set('approve', 0)
+        view = self.wait_for(('done', 'failed'))
+        self.assertEqual(view['phase'], 'done')
+        self.assertNotIn('url', view)
+        self.assertNotIn('code', view)
+        self.assertTrue(self.all_dead())
+
+    def test_exit_zero_without_a_confirmed_session_is_a_failure(self):
+        self.fake.set('mode', 'exit0')
+        self.start()
+        self.assertEqual(self.wait_for(('failed', 'done'))['phase'], 'failed')
+        self.assertTrue(self.all_dead())
+
+    def test_a_failing_process_ends_failed(self):
+        self.start()
+        self.wait_for(('waiting',))
+        self.fake.set('approve', 7)
+        self.assertEqual(self.wait_for(('failed', 'done'))['phase'], 'failed')
+
+    def test_unexpected_output_fails_with_the_manual_command_and_never_echoes_it(self):
+        for mode in ('badhost', 'badscheme', 'userinfo', 'badport', 'badpath', 'brokencode', 'nocode'):
+            self.fake.set('mode', mode)
+            self.assertEqual(self.start()[0].status, 200, mode)
+            view = self.wait_for(('failed',))
+            data = self.request('GET', '/api/state', cookie=self.cookie)[1]
+            self.assertEqual(view['command'], 'codex login --device-auth', mode)
+            self.assertEqual(set(view), {'agent', 'phase', 'message', 'command'}, mode)
+            text = json.dumps(data)
+            for leaked in ('evil', 'LEAKME', 'lower-case', 'auth.openai.com', DEVICE_CODE, 'user@', '8443', 'Welcome'):
+                self.assertNotIn(leaked, text, (mode, leaked))
+            self.assertTrue(self.all_dead(), mode)
+            self.cancel()  # lo reconoce y lo olvida
+
+    def test_an_existing_session_asks_for_confirmation_before_replacing_it(self):
+        self.fake.set('status_code', 0)
+        response, data = self.start()
+        self.assertEqual(response.status, 409)
+        self.assertTrue(data['needsConfirm'])
+        self.assertEqual(self.fake.argv(), ["['login', 'status']"])  # no se lanzó device-auth
+        self.assertIsNone(self.current())
+        self.assertEqual(self.start(confirm=True)[0].status, 200)
+        self.assertEqual(self.wait_for(('waiting',))['phase'], 'waiting')
+
+    def test_without_the_cli_there_is_a_409(self):
+        logins = agent_login.Logins(resolve=lambda: '')
+        self.addCleanup(logins.stop)
+        self.start_server(logins=logins)
+        response, data = self.start()
+        self.assertEqual(response.status, 409)
+        self.assertNotIn('needsConfirm', data)
+
+    def test_logging_out_kills_the_job(self):
+        self.start()
+        self.wait_for(('waiting',))
+        response, _ = self.request('POST', '/api/logout', {}, cookie=self.cookie, csrf=self.csrf)
+        self.assertEqual(response.status, 200)
+        self.assertTrue(self.all_dead())
+
+    def test_closing_the_server_kills_the_job(self):
+        self.start()
+        self.wait_for(('waiting',))
+        self.server.shutdown()
+        self.server.server_close()
+        self.assertTrue(self.all_dead())
+
+    def test_the_code_is_never_printed_nor_written_to_disk(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.start()
+            self.wait_for(('waiting',))
+            self.cancel()
+        self.assertNotIn(DEVICE_CODE, out.getvalue() + err.getvalue())
+        for path in self.root.rglob('*'):
+            if path.is_file() and not path.is_relative_to(self.root / 'fakebin'):
+                data = path.read_bytes()
+                self.assertNotIn(DEVICE_CODE.encode(), data, path)
+                self.assertNotIn(b'auth.openai.com', data, path)
+
+    def test_the_state_projection_adds_the_session_and_never_the_binary(self):
+        snapshots = web_local.Snapshots(source=lambda: FAKE_SNAPSHOT, sessions=lambda agents: {'claude': 'signed-in'})
+        self.start_server(snapshots=snapshots)
+        agents = self.request('GET', '/api/state', cookie=self.cookie)[1]['state']['agents']
+        self.assertEqual([item['session'] for item in agents], ['signed-in'])
+        self.assertNotIn('binary', agents[0])
+        self.assertEqual(web_local.project(FAKE_SNAPSHOT)['agents'][0]['session'], 'unknown')
+        self.assertEqual(web_local.project(FAKE_SNAPSHOT, {'claude': 'signed-out'})['agents'][0]['session'], 'signed-out')
+
+    def test_fresh_state_requests_ask_the_sessions_again(self):
+        calls = []
+        snapshots = web_local.Snapshots(source=lambda: FAKE_SNAPSHOT, ttl=3600, sessions=lambda rows: calls.append(1) or {})
+        self.start_server(snapshots=snapshots)
+        self.request('GET', '/api/state', cookie=self.cookie)
+        self.request('GET', '/api/state', cookie=self.cookie)
+        self.assertEqual(len(calls), 1)  # la caída breve sirve la segunda
+        with patch.object(agent_login, 'invalidate') as invalidate:
+            self.assertEqual(self.request('GET', '/api/state?fresh=1', cookie=self.cookie)[0].status, 200)
+        invalidate.assert_called_once()
+        self.assertEqual(len(calls), 2)
+
+    def test_a_hung_session_query_does_not_hold_the_snapshot_lock(self):
+        release, entered = threading.Event(), threading.Event()
+
+        def slow(rows):
+            entered.set()
+            release.wait(10)
+            return {}
+        snapshots = web_local.Snapshots(source=lambda: FAKE_SNAPSHOT, sessions=slow)
+        thread = threading.Thread(target=snapshots.get)
+        thread.start()
+        self.assertTrue(entered.wait(5))
+        try:
+            self.assertTrue(snapshots._lock.acquire(timeout=1), 'el lock sigue libre mientras espera a la CLI')
+            snapshots._lock.release()
+        finally:
+            release.set()
+            thread.join(10)
+
+    def test_start_after_logout_is_refused_with_401(self):
+        logins = self.restart()
+        sid = next(iter(self.state._sessions))
+        logins.release(sid)  # el cierre de sesión llegó entre la comprobación de la cookie y el inicio
+        response, data = self.start()
+        self.assertEqual(response.status, 401, data)
+        self.assertTrue(self.all_dead())
+
+    def test_an_injected_snapshot_source_never_runs_the_real_session_commands(self):
+        calls = []
+        with patch.object(agent_login, 'session_states', lambda rows: calls.append(rows) or {}):
+            snapshots = web_local.Snapshots(source=lambda: FAKE_SNAPSHOT)
+            self.assertEqual(snapshots.get()['agents'][0]['session'], 'unknown')
+        self.assertEqual(calls, [])
+
+    def test_the_login_actions_stay_out_of_the_command_table(self):
+        for name in ('agent-login-start', 'agent-login-cancel'):
+            self.assertNotIn(name, web_local._actions())
+            self.assertIn(name, web_local.LOGIN_ACTIONS)
 
 
 if __name__ == '__main__':

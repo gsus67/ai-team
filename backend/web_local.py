@@ -29,6 +29,7 @@ import sys
 import threading
 import time
 
+import agent_login
 import atomic_files
 import native_plugins
 from runtime_guard import BusyError, lease
@@ -158,6 +159,11 @@ def _actions():
 
 # Restaurar no usa rutas libres: el archivo se elige por nombre entre los respaldos del destino ya configurado.
 RESTORE_ACTIONS = ('memory-preview', 'memory-restore')
+# El inicio de sesión no pasa por el harness: es un proceso hijo vivo de la sesión web que lo pidió (agent_login.py).
+LOGIN_ACTIONS = {
+    'agent-login-start': {'agent': _enum('codex'), 'confirm': _boolean},
+    'agent-login-cancel': {},
+}
 
 
 def action_argv(name, params):
@@ -201,17 +207,19 @@ def _pick(row, keys):
     return {key: row[key] for key in keys if key in row}
 
 
-def project(snapshot):
+def project(snapshot, sessions=None):
     """Lista blanca del panel_snapshot: solo lo que la web muestra o necesita para actuar."""
     team = snapshot.get('team', {}) if isinstance(snapshot.get('team'), dict) else {}
     memory = snapshot.get('memory', {}) if isinstance(snapshot.get('memory'), dict) else {}
+    sessions = sessions or {}
     view = {
         'language': snapshot.get('language', 'es'), 'languagePreference': snapshot.get('languagePreference', 'system'),
         'pluginVersion': snapshot.get('pluginVersion', ''), 'needsReconnect': bool(snapshot.get('needsReconnect')),
         'needsReconcile': bool(snapshot.get('needsReconcile')), 'warning': snapshot.get('warning', ''),
         'host': _pick(snapshot.get('host', {}), ('name', 'available', 'detail')),
         'summary': snapshot.get('summary', {}),
-        'agents': [{**_pick(row, ('id', 'name', 'installation', 'version', 'enabled', 'setupState', 'missingComponents', 'setupIssues'))}
+        'agents': [{**_pick(row, ('id', 'name', 'installation', 'version', 'enabled', 'setupState', 'missingComponents', 'setupIssues')),
+                    'session': sessions.get(row.get('id'), agent_login.UNKNOWN)}
                    for row in snapshot.get('agents', [])],
         'components': [{**_pick(row, ('id', 'name', 'enabled', 'selectedCount', 'connectedCount', 'activeCount', 'detail')),
                         # blocked/failed: solo booleanos (el texto del último error no sale del servidor)
@@ -364,22 +372,34 @@ def make_listener(port=0, host=HOST):
 class Snapshots:
     """panel_snapshot compartido entre hilos, con una caída breve para no repetir consultas."""
 
-    def __init__(self, source=None, ttl=SNAPSHOT_TTL):
+    def __init__(self, source=None, ttl=SNAPSHOT_TTL, sessions=None):
         self._source, self._ttl, self._lock, self._value, self._at = source, ttl, threading.Lock(), None, 0.0
+        self._generation = 0
+        # Con el origen real se consulta el estado de sesión de las CLI; con uno inyectado (pruebas) solo si se pasa `sessions`.
+        self._sessions = agent_login.session_states if source is None and sessions is None else sessions
 
     def get(self):
+        with self._lock:  # panel_snapshot toca os.environ: una sola llamada a la vez
+            if self._value is not None and now() - self._at <= self._ttl:
+                return self._value
+            source = self._source
+            if source is None:
+                import harness
+                source = harness.panel_snapshot
+            raw = source()
+            generation = self._generation
+        rows = raw.get('agents', []) if isinstance(raw, dict) and isinstance(raw.get('agents'), list) else []
+        # El estado de sesión puede esperar a una CLI colgada: se consulta sin el lock para no bloquear las demás lecturas.
+        value = project(raw, self._sessions(rows) if self._sessions else None)
         with self._lock:
-            if self._value is None or now() - self._at > self._ttl:
-                source = self._source
-                if source is None:
-                    import harness
-                    source = harness.panel_snapshot
-                self._value, self._at = project(source()), now()
-            return self._value
+            if generation == self._generation:
+                self._value, self._at = value, now()
+        return value
 
     def invalidate(self):
         with self._lock:
             self._value = None
+            self._generation += 1
 
 
 class Server(ThreadingHTTPServer):
@@ -387,7 +407,7 @@ class Server(ThreadingHTTPServer):
     block_on_close = False
     allow_reuse_address = False
 
-    def __init__(self, sock, state, *, runner=None, snapshots=None, lock_path=None):
+    def __init__(self, sock, state, *, runner=None, snapshots=None, lock_path=None, logins=None):
         host, port = sock.getsockname()[:2]
         if host != HOST:
             raise ValueError(tr('Solo se permite 127.0.0.1.'))
@@ -398,6 +418,7 @@ class Server(ThreadingHTTPServer):
         self.runner = runner or self.run_action
         self.snapshots = snapshots or Snapshots()
         self.lock_path = lock_path
+        self.logins = logins or agent_login.Logins(finished=self.snapshots.invalidate)
         self.previews = {}
         self.allowed_hosts = frozenset({f'127.0.0.1:{port}', f'localhost:{port}'})
         self.allowed_origins = frozenset(f'http://{name}' for name in self.allowed_hosts)
@@ -420,6 +441,10 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass  # sin trazas ni registros
+
+    def server_close(self):
+        self.logins.stop()  # un inicio de sesión en curso no sobrevive al servidor
+        super().server_close()
 
     def close_all(self):
         self.state.revoke_all()
@@ -698,7 +723,11 @@ class Handler(BaseHTTPRequestHandler):
         if session is None:
             raise WebError(401, tr('Inicia sesión con el código.'))
         if path == '/api/state':
-            return self._json(200, {'ok': True, 'state': server.snapshots.get()})
+            if self.path.partition('?')[2] == 'fresh=1':  # «Actualizar vista»: vuelve a consultar también las sesiones de las CLI
+                agent_login.invalidate()
+                server.snapshots.invalidate()
+            login = server.logins.view(sid)  # antes que la instantánea: el estado devuelto nunca es más antiguo que la fase (el cliente aún refresca con fresh=1 al terminar)
+            return self._json(200, {'ok': True, 'state': server.snapshots.get(), 'login': login})
         if path == '/api/backups':
             return self._json(200, {'ok': True, 'backups': list_backups()})
         raise WebError(404, tr('No encontrado.'))
@@ -723,12 +752,36 @@ class Handler(BaseHTTPRequestHandler):
             raise WebError(403, tr('Falta el token CSRF.'))
         if path == '/api/logout':
             server.state.logout(sid)
+            server.logins.release(sid)
             return self._json(200, {'ok': True}, (('Set-Cookie', f'{server.cookie_name}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'),))
         if path == '/api/action':
             if set(body) != {'action', 'params'} or type(body['action']) is not str or not isinstance(body['params'], dict):
                 raise WebError(400, tr('Parámetros no válidos.'))
+            if body['action'] in LOGIN_ACTIONS:
+                return self._login(body['action'], body['params'], sid)
             return self._json(200, self._act(body['action'], body['params']))
         raise WebError(404, tr('No encontrado.'))
+
+    def _login(self, name, params, sid):
+        schema = LOGIN_ACTIONS[name]
+        if set(params) != set(schema) or not all(schema[key](params[key]) for key in schema):
+            raise WebError(400, tr('Parámetros no válidos.'))
+        logins = self.server.logins
+        if name == 'agent-login-cancel':
+            logins.cancel(sid)
+            return self._json(200, {'ok': True, 'login': logins.view(sid)})
+        if self.server.closing:
+            raise WebError(503, tr('El servidor se está cerrando.'))
+        outcome = logins.start(sid, params['confirm'])
+        if outcome[0] == 'ok':
+            return self._json(200, {'ok': True, 'login': outcome[1]})
+        if outcome[0] == 'confirm':
+            return self._fail(409, tr('Ya hay una sesión iniciada; iniciar otra la reemplaza. Confirma para continuar.'), needsConfirm=True)
+        if outcome[0] == 'busy':
+            raise WebError(409, tr('Ya hay un inicio de sesión en curso.'))
+        if outcome[0] == 'revoked':
+            raise WebError(401, tr('La sesión terminó. Vuelve a entrar con un código.'))
+        raise WebError(409, tr('No se encontró la CLI de Codex.'))
 
     def _act(self, name, params):
         server = self.server
@@ -1015,6 +1068,7 @@ def serve(fd, idle_seconds, code_ttl):
     finally:
         stop_event.set()
         state.revoke_all()
+        server.logins.stop()  # antes de drain: un login en curso (y su hijo) acaba de verdad antes de esperar a las acciones
         server.drain()  # el bloqueo de acciones no se libera mientras viva un harness hijo
         server.server_close()
         try:

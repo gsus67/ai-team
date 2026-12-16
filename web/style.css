@@ -87,6 +87,8 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .badge.warn::before { content: "!"; }
 .badge.bad { color: var(--bad); background: var(--bad-bg); }
 .badge.bad::before { content: "\2715"; }
+.badge.unknown { color: var(--muted); }
+.badge.unknown::before { content: "?"; }
 
 /* Tarjetas y filas: etiqueta a la izquierda y controles juntos a la derecha, con el mismo padding en títulos y filas */
 section { margin: 0.9rem 0; padding: 0 0.9rem 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -125,6 +127,10 @@ button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hove
 .ctl > .bar button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); margin-left: 0; }
 .ctl > .bar button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
 .ctl > .bar button:focus-visible { position: relative; z-index: 1; }
+
+/* Inicio de sesión de Codex: el código se lee de un vistazo; solo texto y variables del tema */
+.login-panel { padding: 0.55rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.login-code { font-size: 2rem; font-weight: 650; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; user-select: all; margin: 0.3rem 0; }
 
 /* Acceso */
 .login { max-width: 22rem; margin: 1.5rem auto; padding: 1.4rem 1.2rem; display: flex; flex-direction: column; gap: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }

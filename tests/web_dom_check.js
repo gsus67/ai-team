@@ -73,8 +73,12 @@ app.getBoundingClientRect = () => ({ height: 500 });
 const location = { hash: '' };
 
 const agents = [
-  { id: 'claude', name: 'Claude', installation: 'installed', version: '1', enabled: true, setupState: 'ready', setupIssues: [] },
-  { id: 'codex', name: 'Codex', installation: 'installed', version: '2', enabled: true, setupState: 'error', setupIssues: [{ component: 'memory', detail: 'No conecta' }] },
+  { id: 'claude', name: 'Claude', installation: 'installed', version: '1', enabled: true, setupState: 'ready', setupIssues: [], session: 'signed-in' },
+  { id: 'codex', name: 'Codex', installation: 'installed', version: '2', enabled: true, setupState: 'error', setupIssues: [{ component: 'memory', detail: 'No conecta' }], session: 'signed-out' },
+  { id: 'muse', name: 'Muse', installation: 'installed', version: '3', enabled: false, setupState: 'ready', setupIssues: [] },  // sin campo session: desconocida
+  { id: 'pi', name: 'Pi', installation: 'installed', version: '4', enabled: false, setupState: 'ready', setupIssues: [], session: 'unknown' },
+  { id: 'antigravity', name: 'Antigravity', installation: 'installed', version: '5', enabled: false, setupState: 'ready', setupIssues: [], session: 'unknown' },
+  { id: 'claude-2', name: 'Claude 2', installation: 'missing', version: '', enabled: false, setupState: 'pending', setupIssues: [], session: 'unknown' },
 ];
 const state = {
   language: 'es', languagePreference: 'system', pluginVersion: '1.0', summary: { text: 'Todo' }, agents,
@@ -86,11 +90,35 @@ const state = {
 };
 let expire = false;
 let loggedIn = true;
-const fetch = async (path) => {
+let loginView = null;  // lo que el servidor devolvería como `login` de esta sesión
+const loginCalls = [];
+let statePolls = 0;
+const stateRequests = [];
+let serverDown = false;
+let staleSession = null;
+const copied = [];
+const navigator = { clipboard: { writeText: async (text) => { copied.push(text); } } };
+const fetch = async (rawPath, options) => {
+  const path = rawPath.split('?')[0];
+  if (path === '/api/state') stateRequests.push(rawPath);
+  if (serverDown && path === '/api/state') throw new Error('down');
   const reply = (status, data) => ({ status, json: async () => data });
   if (path === '/api/i18n') return reply(200, { ok: true, table: {}, language: 'es' });
   if (path === '/api/session') return reply(200, { authenticated: loggedIn, csrf: 'c' });
-  if (path === '/api/state') return reply(200, { ok: true, state });
+  if (path === '/api/state') {
+    statePolls += 1;
+    // staleSession: una lectura sin fresh=1 aún devuelve la sesión anterior de Codex (instantánea previa al fin del login).
+    const view = staleSession && !rawPath.includes('fresh=1') ? { ...state, agents: state.agents.map((a) => a.id === 'codex' ? { ...a, session: staleSession } : a) } : state;
+    return reply(200, { ok: true, state: view, login: loginView });
+  }
+  if (path === '/api/action' && options && /^agent-login-/.test(JSON.parse(options.body).action)) {
+    const call = JSON.parse(options.body);
+    loginCalls.push(call);
+    if (call.action === 'agent-login-cancel') loginView = null;
+    else if (call.params.confirm || state.agents[1].session !== 'signed-in') loginView = { agent: 'codex', phase: 'waiting', url: loginUrl, code: 'ABCD-12345' };
+    else return reply(409, { ok: false, error: 'Ya hay una sesión iniciada', needsConfirm: true });
+    return reply(200, { ok: true, login: loginView });
+  }
   if (path === '/api/backups') return reply(200, { ok: true, backups: [] });
   if (path === '/api/login') { loggedIn = true; return reply(200, { ok: true, csrf: 'c' }); }
   if (path === '/api/logout') return reply(200, { ok: true });
@@ -98,6 +126,7 @@ const fetch = async (path) => {
   throw new Error(path);
 };
 
+let loginUrl = 'https://auth.openai.com/codex/device';
 const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 const active = () => document.activeElement;
 const button = (label) => app.all('button').find((node) => node.textContent === label);
@@ -105,7 +134,7 @@ const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const go = async (hash) => { location.hash = hash; windowListeners.hashchange(); await settle(); };
 
 (async () => {
-  vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { document, window, location, fetch, Promise, setTimeout, clearTimeout });
+  vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { document, window, location, fetch, Promise, setTimeout, clearTimeout, navigator, JSON });
   await settle();
   assert.strictEqual(active().tag, 'h2', 'al entrar el foco va al encabezado');
   const entry = active();
@@ -160,6 +189,141 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   await settle();
   assert.strictEqual(active().tag, 'h2');
   assert.notStrictEqual(active().textContent, 'Salir');
+
+  // Estado de sesión por agente: insignia con texto (no solo color); sin instalar no se muestra.
+  await go('#portada');
+  const badges = (kind, text) => app.all('span').filter((node) => node.className === `badge ${kind}` && node.textContent === text).length;
+  assert.strictEqual(badges('ok', 'Sesión iniciada'), 1, 'claude tiene sesión');
+  assert.strictEqual(badges('warn', 'Sin sesión'), 1, 'codex sin sesión');
+  assert.strictEqual(badges('unknown', 'Desconocida'), 3, 'muse (sin dato), pi y antigravity (unknown)');
+  assert.strictEqual(badges('ok', 'Sesión iniciada') + badges('warn', 'Sin sesión') + badges('unknown', 'Desconocida'), 5, 'claude-2, sin instalar, no muestra sesión');
+  await go('#ajustes/codex');
+  assert.strictEqual(badges('warn', 'Sin sesión'), 1, 'la página del agente también la muestra');
+
+  // Inicio de sesión de Codex: enlace validado, código grande con aviso, sondeo solo mientras hay trabajo, cancelar.
+  const panelText = () => app.all('div').filter((node) => node.className === 'login-panel').map((node) => node.textContent).join('|');
+  assert.strictEqual(panelText(), '', 'sin trabajo no hay panel');
+  button('Iniciar sesión').fire('click');
+  await settle();
+  assert.deepStrictEqual(loginCalls.pop(), { action: 'agent-login-start', params: { agent: 'codex', confirm: false } });
+  assert.ok(app.all('div').some((node) => node.className === 'login-code' && node.textContent === 'ABCD-12345'), 'el código se muestra grande');
+  const link = app.all('a').find((node) => node.attrs.href === 'https://auth.openai.com/codex/device');
+  assert.ok(link && link.attrs.rel.includes('noopener') && link.attrs.target === '_blank', 'enlace al sitio exacto, con rel=noopener');
+  for (const text of ['No lo compartas; solo úsalo si lo pediste tú.', 'Esperando aprobación…']) assert.ok(panelText().includes(text), text);
+  assert.ok(panelText().includes('https://auth.openai.com/codex/device'), 'y copiable como texto');
+  assert.ok(button('Cancelar'), 'se puede cancelar');
+  assert.strictEqual(button('Iniciar sesión'), undefined, 'no se puede lanzar otro mientras tanto');
+  const polls = statePolls;
+  await later(2300);
+  assert.ok(statePolls > polls, 'mientras espera se sondea el estado');
+  button('Cancelar').fire('click');
+  await settle();
+  assert.deepStrictEqual(loginCalls.pop(), { action: 'agent-login-cancel', params: {} });
+  assert.strictEqual(panelText(), '', 'cancelado: el código desaparece de la pantalla');
+  assert.ok(!app.textContent.includes('ABCD-12345'));
+  const idle = statePolls;
+  await later(2300);
+  assert.strictEqual(statePolls, idle, 'sin trabajo no se sondea');
+
+  // «Actualizar vista» fuerza la consulta de las sesiones.
+  button('Actualizar vista').fire('click');
+  await settle();
+  assert.ok(stateRequests.includes('/api/state?fresh=1'), 'la petición pide sesiones nuevas');
+
+  // «Copiar código» copia solo el código; una fase final sin mensaje no deja el panel vacío.
+  button('Iniciar sesión').fire('click');
+  await settle();
+  button('Copiar código').fire('click');
+  await settle();
+  assert.deepStrictEqual(copied, ['ABCD-12345']);
+  assert.ok(app.textContent.includes('Copiado.'));
+  loginView = { agent: 'codex', phase: 'expired', message: null };
+  await later(2300);
+  assert.ok(panelText().includes('El inicio de sesión terminó.'), 'caducado sin mensaje: texto de reserva, no vacío');
+  button('Entendido').fire('click');
+  await settle();
+
+  // El sondeo solo repinta si algo cambió y se detiene, avisando, si el servidor deja de responder.
+  loginView = { agent: 'codex', phase: 'waiting', url: loginUrl, code: 'ABCD-12345' };
+  button('Actualizar vista').fire('click');
+  await settle();
+  const painted = app.all('div').find((node) => node.className === 'login-code');
+  await later(2300);
+  assert.strictEqual(app.all('div').find((node) => node.className === 'login-code'), painted, 'sin cambios no se repinta');
+  serverDown = true;
+  await later(2300);
+  assert.ok(app.textContent.includes('Se perdió la conexión con el servidor local'), 'avisa de que el servidor no responde');
+  const stopped = statePolls;
+  serverDown = false;
+  await later(2300);
+  assert.strictEqual(statePolls, stopped, 'y deja de sondear');
+  loginView = null;
+  button('Actualizar vista').fire('click');
+  await settle();
+
+  // Una dirección que no es exactamente la de Codex no se convierte en enlace.
+  loginUrl = 'https://auth.openai.com.evil.test/codex/device';
+  button('Iniciar sesión').fire('click');
+  await settle();
+  assert.ok(app.all('div').some((node) => node.className === 'login-code'), 'el código sí se muestra');
+  assert.ok(!app.all('a').some((node) => /evil/.test(node.attrs.href || '')), 'pero no hay enlace pulsable');
+  button('Cancelar').fire('click');
+  await settle();
+  loginUrl = 'https://auth.openai.com/codex/device';
+
+  // Con una sesión ya iniciada pide confirmar antes de reemplazarla.
+  agents[1].session = 'signed-in';
+  await go('#portada');
+  await go('#ajustes/codex');
+  const callsBefore = loginCalls.length;
+  button('Iniciar sesión').fire('click');
+  await settle();
+  assert.strictEqual(loginCalls.length, callsBefore, 'sin confirmar no se llama al servidor');
+  assert.ok(app.textContent.includes('Ya hay una sesión; se reemplazará.'));
+  button('Cancelar').fire('click');
+  await settle();
+  assert.ok(!app.textContent.includes('Ya hay una sesión; se reemplazará.'), 'cancelar descarta la confirmación');
+  button('Iniciar sesión').fire('click');
+  await settle();
+  button('Reemplazar sesión').fire('click');
+  await settle();
+  assert.deepStrictEqual(loginCalls.pop(), { action: 'agent-login-start', params: { agent: 'codex', confirm: true } });
+  button('Cancelar').fire('click');
+  await settle();
+  loginCalls.length = 0;
+  agents[1].session = 'signed-out';
+
+  // Al pasar de activo a final se vuelve a consultar con fresh=1: la insignia refleja la sesión nueva aunque la instantánea sea anterior.
+  await go('#portada');
+  await go('#ajustes/codex');
+  button('Iniciar sesión').fire('click');
+  await settle();
+  assert.ok(app.all('div').some((node) => node.className === 'login-code'), 'esperando aprobación');
+  staleSession = 'signed-out';
+  agents[1].session = 'signed-in';
+  loginView = { agent: 'codex', phase: 'done', message: 'Sesión iniciada.' };
+  const freshBefore = stateRequests.filter((path) => path === '/api/state?fresh=1').length;
+  await later(2600);
+  assert.ok(stateRequests.filter((path) => path === '/api/state?fresh=1').length > freshBefore, 'activo → final pide fresh=1');
+  assert.ok(app.all('span').some((node) => node.className === 'badge ok' && node.textContent === 'Sesión iniciada'), 'la insignia refleja la sesión nueva');
+  assert.ok(!app.all('span').some((node) => node.className === 'badge warn' && node.textContent === 'Sin sesión'), 'ya no dice «Sin sesión»');
+  staleSession = null;
+  loginView = null;
+  agents[1].session = 'signed-out';
+  button('Actualizar vista').fire('click');
+  await settle();
+  loginCalls.length = 0;
+
+  // El resto de agentes: se muestra el comando exacto, que se ejecuta en su terminal; nunca se lanza desde la web.
+  for (const [id, command] of [['claude', 'claude auth login'], ['muse', 'muse login'], ['antigravity', 'agy login'], ['pi', 'pi auth login <proveedor>']]) {
+    await go(`#ajustes/${id}`);
+    assert.ok(app.all('code').some((node) => node.textContent === command), `${id}: comando ${command}`);
+    assert.ok(app.textContent.includes('Se inicia en tu terminal; vuelve y pulsa Actualizar vista.'), id);
+    assert.strictEqual(button('Iniciar sesión'), undefined, `${id}: sin botón que lance nada`);
+  }
+  assert.deepStrictEqual(loginCalls, []);
+  await go('#ajustes/claude-2');
+  assert.ok(!app.textContent.includes('Se inicia en tu terminal'), 'sin instalar no hay inicio de sesión');
 
   // En pestaña normal (sin display-mode de app) la ventana no se toca.
   await go('#equipo');
