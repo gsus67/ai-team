@@ -5,13 +5,13 @@ setlocal
 set "WSLEXE=%SystemRoot%\System32\wsl.exe"
 if not "%~1"=="" goto named
 "%WSLEXE%" -- bash -lc "ai-team web open"
-if errorlevel 1 goto fail
+if not "%errorlevel%"=="0" goto fail
 echo.
 echo When you finish, close it with: wsl -- bash -lc "ai-team web stop"
 goto end
 :named
 "%WSLEXE%" -d "%~1" -- bash -lc "ai-team web open"
-if errorlevel 1 goto fail
+if not "%errorlevel%"=="0" goto fail
 echo.
 echo When you finish, close it with: wsl -d "%~1" -- bash -lc "ai-team web stop"
 goto end
