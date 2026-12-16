@@ -131,8 +131,7 @@ button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hove
 
 @media (max-width: 44rem) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  nav { position: static; flex-direction: row; overflow-x: auto; }
-  nav a { white-space: nowrap; }
+  nav { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 @media (max-width: 30rem) {
   main { padding: 0.6rem 0.5rem 2rem; }
@@ -140,4 +139,7 @@ button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hove
 }
 @media (prefers-reduced-motion: no-preference) {
   button, select, input { transition: background-color 0.12s, opacity 0.12s; }
+}
+@media (forced-colors: active) {
+  nav a[aria-current], button[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
 }
