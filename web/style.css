@@ -97,8 +97,8 @@ button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hove
 
 /* Acceso */
 .login { max-width: 22rem; margin: 4rem auto; padding: 1.4rem 1.2rem; display: flex; flex-direction: column; gap: 0.75rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
-.login input { font-size: 1.4rem; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; padding: 0.5rem; }
-.login button[type="submit"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); padding: 0.5rem; }
+.login input { font-size: 1.4rem; letter-spacing: 0.15em; text-align: center; text-transform: uppercase; height: auto; padding: 0.5rem; }
+.login button[type="submit"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); height: auto; padding: 0.5rem; }
 
 @media (max-width: 30rem) {
   main { padding: 0.6rem 0.5rem 2rem; }

@@ -128,9 +128,10 @@
     el('span', { class: 'muted', text: label }), el('progress', { max: 100, value, 'aria-label': label }), el('span', { class: 'pct', text: Math.round(value) + ' %' }));
 
   const usageSection = () => section(tr('Consumo'),
-    ...(state.usage.length ? state.usage.map((usage) => el('div', { class: 'row' },
-      grow(usage.name, usage.tier),
-      el('div', { class: 'meters' }, meter(tr('5 h'), usage.five), meter(tr('Semanal'), usage.weekly))))
+    ...(state.usage.length ? state.usage.map((usage) => {
+      const meters = [meter(tr('5 h'), usage.five), meter(tr('Semanal'), usage.weekly)].filter(Boolean);
+      return el('div', { class: 'row' }, grow(usage.name, usage.tier), meters.length ? el('div', { class: 'meters' }, ...meters) : null);
+    })
       : [row(grow(tr('Sin datos de consumo.')))]));
 
   const memorySection = () => {
