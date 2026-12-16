@@ -18,12 +18,12 @@ set "RC=0"
 if not "%DISTRO%"=="" set WSLARGS=-d "%DISTRO%"
 
 set "PB=export PATH=$HOME/.local/bin:$PATH;"
-set "P1=%PB% export GIT_TERMINAL_PROMPT=0;"
-set "P1=%P1% python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer (Ubuntu 24.04 has it, 22.04 does not). Install it yourself, for example: sudo apt update && sudo apt install -y python3'; exit 3; };"
+set "P1=%PB%"
+set "P1=%P1% python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 3; };"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 && exit 0;"
-set "P1=%P1% command -v git >/dev/null 2>&1 || { echo 'git is missing. Run this yourself in Ubuntu: sudo apt update && sudo apt install -y git'; exit 3; };"
-set "P1=%P1% d=$HOME/.local/share/ai-team; echo 'Installing AI Team in ~/.local/share/ai-team (no root)...';"
-set "P1=%P1% { [ -d $d/.git ] || git clone --depth 1 https://github.com/gsus67/omarchy-ai-team.git $d </dev/null; } && mkdir -p $HOME/.local/bin && ln -sf $d/bin/ai-team $HOME/.local/bin/ai-team || exit 4;"
+set "P1=%P1% command -v curl >/dev/null 2>&1 || { echo 'curl is missing. Run this yourself in Ubuntu: sudo apt update && sudo apt install -y curl'; exit 3; };"
+set "P1=%P1% d=$HOME/.local/share/ai-team; echo 'Installing AI Team in ~/.local/share/ai-team (no root, no git)...';"
+set "P1=%P1% { [ -x $d/bin/ai-team ] || { [ ! -e $d ] || { echo 'The folder ~/.local/share/ai-team exists but is incomplete: remove it and run this again'; exit 4; }; mkdir -p $HOME/.local/share && t=$(mktemp -d $HOME/.local/share/ai-team.XXXXXX) && curl -fsSL https://codeload.github.com/gsus67/omarchy-ai-team/tar.gz/refs/heads/main | tar xz --strip-components=1 -C $t && mv $t $d || { rm -rf $t; exit 4; }; }; } && mkdir -p $HOME/.local/bin && ln -sf $d/bin/ai-team $HOME/.local/bin/ai-team || exit 4;"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 || { echo 'ai-team was installed but is not in PATH'; exit 4; }"
 set "P2=%PB% s() { o=$(ai-team web start 2>&1 </dev/null) || { cat <<<$o >&2; exit 5; }; c=$(LC_ALL=C grep -oE '[A-Z2-9]{4}-[A-Z2-9]{4}' <<<$o | head -n 1); };"
 set "P2=%P2% s; [[ -n $c ]] || { ai-team web stop >/dev/null 2>&1; s; };"
@@ -91,7 +91,7 @@ goto end
 set "RC=1"
 echo.
 echo ERROR: AI Team web could not start or stop (see the messages above).
-echo Check that WSL, python3 3.11+ and git are installed in the distro.
+echo Check that WSL, python3 3.11+ and curl are installed in the distro.
 :end
 pause
 exit /b %RC%
