@@ -3,12 +3,16 @@ rem AI Team local web UI on Windows: double-click this file.
 rem It uses WSL2: installs ai-team there if missing (no root), starts the
 rem server, opens the UI as an app window (Edge, else Chrome) and copies the
 rem single-use code to the clipboard.
+rem If WSL is missing, or its python3 is too old, it offers to run wsl --install
+rem and does it only after a yes. It never elevates itself: Windows shows UAC.
 rem wsl -e runs bash directly (no default login shell expanding the snippets).
 rem Usage: ai-team-web.cmd [stop] [distro]   (no distro = default WSL distro)
 rem The bash snippets below use no double quotes and no percent signs because
 rem they travel inside a cmd double-quoted argument to wsl.exe.
 setlocal
 set "WSLEXE=%SystemRoot%\System32\wsl.exe"
+set "PSEXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "CHOICE=%SystemRoot%\System32\choice.exe"
 set "MODE=start"
 set "DISTRO=%~1"
 if /i "%~1"=="stop" set "MODE=stop"
@@ -19,7 +23,7 @@ if not "%DISTRO%"=="" set WSLARGS=-d "%DISTRO%"
 
 set "PB=export PATH=$HOME/.local/bin:$PATH;"
 set "P1=%PB%"
-set "P1=%P1% [ $(id -u) -ne 0 ] || { echo 'You are root in this distro (a fresh distro may default to root). AI Team is not installed as root: set a normal default user (a default= line under [user] in /etc/wsl.conf, then wsl --shutdown) and run this again.'; exit 3; }; python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 3; };"
+set "P1=%P1% [ $(id -u) -ne 0 ] || { echo 'You are root in this distro (a fresh distro may default to root). AI Team is not installed as root: set a normal default user (a default= line under [user] in /etc/wsl.conf, then wsl --shutdown) and run this again.'; exit 3; }; python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 7; };"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 && exit 0;"
 set "P1=%P1% command -v curl >/dev/null 2>&1 || { echo 'curl is missing. Run this yourself in Ubuntu: sudo apt update && sudo apt install -y curl'; exit 3; };"
 set "P1=%P1% d=$HOME/.local/share/ai-team; echo 'Installing AI Team in ~/.local/share/ai-team (no root, no git)...';"
@@ -34,11 +38,12 @@ set "P3=%PB% echo 'Press Enter here to stop the web server (closing this window 
 set "P4=%PB% ai-team web stop"
 
 if not exist "%WSLEXE%" goto nowsl
-"%WSLEXE%" %WSLARGS% -e bash -lc "exit 0" >nul 2>&1
+"%WSLEXE%" %WSLARGS% -e bash -lc "exit 0" <nul >nul 2>&1
 if not "%errorlevel%"=="0" goto nowsl
 if "%MODE%"=="stop" goto dostop
 
 "%WSLEXE%" %WSLARGS% -e bash -lc "%P1%"
+if "%errorlevel%"=="7" goto oldpy
 if not "%errorlevel%"=="0" goto fail
 
 set "URL="
@@ -86,6 +91,37 @@ echo ERROR: WSL2 with a Linux distribution (and bash) did not respond. It is req
 echo Open PowerShell as administrator and run: wsl --install
 echo Then restart Windows, open Ubuntu once and create your Linux user. Run this file again afterwards.
 echo If you passed a distro name, check it with: wsl -l -v
+if "%MODE%"=="stop" goto end
+if not exist "%WSLEXE%" goto end
+echo.
+"%CHOICE%" /c SN /m "Install WSL with Ubuntu 24.04 now (S = yes, N = no)"
+if not "%errorlevel%"=="1" goto end
+echo Windows now asks for administrator permission to run: wsl --install -d Ubuntu-24.04
+echo Create your Linux user when Ubuntu asks, then type exit to continue here.
+"%PSEXE%" -NoProfile -Command "$ErrorActionPreference = 'Stop'; $p = Start-Process -Verb RunAs -PassThru -Wait -FilePath '%WSLEXE%' -ArgumentList '--install','-d','Ubuntu-24.04'; exit $p.ExitCode"
+set "PSRC=%errorlevel%"
+if "%PSRC%"=="3010" echo Installed. Code 3010 means success: restart Windows to finish.
+if "%PSRC%"=="3010" set "PSRC=0"
+if not "%PSRC%"=="0" echo Not installed: the administrator step failed or was refused.
+if not "%PSRC%"=="0" goto end
+echo.
+echo Next: restart Windows if it asks, open Ubuntu 24.04 once and create your Linux user, not root
+echo (type exit if its prompt stays open). Then double-click this file again.
+echo If the administrator window closed with an error, run that command there yourself to read it.
+echo If another distro is your default, run: ai-team-web.cmd Ubuntu-24.04
+goto end
+
+:oldpy
+set "RC=1"
+echo.
+"%CHOICE%" /c SN /m "Install Ubuntu 24.04 in WSL now (S = yes, N = no)"
+if not "%errorlevel%"=="1" goto end
+echo Create your Linux user when Ubuntu asks, then type exit to continue here.
+"%WSLEXE%" --install -d Ubuntu-24.04
+echo.
+echo If that reported no error: create your Linux user if asked, and type exit if an Ubuntu prompt stays open.
+echo Then run in PowerShell: wsl --set-default Ubuntu-24.04
+echo and double-click this file again. Or keep your default and run: ai-team-web.cmd Ubuntu-24.04
 goto end
 
 :fail
