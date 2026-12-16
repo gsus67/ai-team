@@ -934,8 +934,11 @@ def open_browser(address):
     command = wsl_host.browser_command(address, wsl=wsl_host.detect()['wsl'])
     if not command:
         return False
-    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
-                     stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # noqa: S603
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:  # p. ej. «Exec format error» si falla la interop de WSL
+        return False
     return True
 
 

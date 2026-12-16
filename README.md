@@ -38,7 +38,7 @@ swayshellctl module install /tmp/ai-team --enable --yes
 
 ## Standalone install (no desktop)
 
-On Fedora, Debian, Ubuntu or WSL2 you need no Omarchy or Swayshell: clone the repository and use the CLI and the local web UI. Requires Python 3 (Node and mise only when you enable memory).
+On Fedora, Debian, Ubuntu or WSL2 you need no Omarchy or Swayshell: clone the repository and use the CLI and the local web UI. Requires Python 3.11+ (Node and mise only when you enable memory) and a modern browser for the web UI (Internet Explorer 11 is not supported: the UI uses ES6).
 
 ```sh
 git clone https://github.com/gsus67/omarchy-ai-team.git
@@ -83,7 +83,7 @@ Off by default and not a resident service: `start` launches one process that lis
 
 Treated as a Linux host with web + CLI. **Not verified:** it has not been tested on a real WSL2 installation, and `status` always reports `verified: false` there. `status` only detects and reports, it never changes anything: WSL kernel or `WSL_DISTRO_NAME`/`WSL_INTEROP`, active systemd (`/run/systemd/system`), session D-Bus, keyring (`secret-tool`/`gnome-keyring`), a browser (`wslview`, then `cmd.exe`, then `xdg-open`) and data under `/mnt/c`.
 
-- `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise it prints the address (Windows reaches the WSL loopback through localhost forwarding).
+- `ai-team web open` opens the Windows browser with `wslview` or `cmd.exe` if present; otherwise, or if the launcher fails to run, it prints the address (Windows reaches the WSL loopback through localhost forwarding).
 - Keep `HOME` and the XDG directories in the Linux file system, not under `/mnt/c`.
 - Scheduled backups need systemd (`systemd=true` in `/etc/wsl.conf`); the Nous login needs D-Bus and a keyring.
 - AI Team never edits Windows Firewall or `.wslconfig` and never uses `sudo`.
