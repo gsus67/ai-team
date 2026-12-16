@@ -19,11 +19,11 @@ if not "%DISTRO%"=="" set WSLARGS=-d "%DISTRO%"
 
 set "PB=export PATH=$HOME/.local/bin:$PATH;"
 set "P1=%PB%"
-set "P1=%P1% python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 3; };"
+set "P1=%P1% [ $(id -u) -ne 0 ] || { echo 'You are root in this distro (a fresh distro may default to root). AI Team is not installed as root: set a normal default user (a default= line under [user] in /etc/wsl.conf, then wsl --shutdown) and run this again.'; exit 3; }; python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 3; };"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 && exit 0;"
 set "P1=%P1% command -v curl >/dev/null 2>&1 || { echo 'curl is missing. Run this yourself in Ubuntu: sudo apt update && sudo apt install -y curl'; exit 3; };"
 set "P1=%P1% d=$HOME/.local/share/ai-team; echo 'Installing AI Team in ~/.local/share/ai-team (no root, no git)...';"
-set "P1=%P1% { [ -x $d/bin/ai-team ] || { [ ! -e $d ] || { echo 'The folder ~/.local/share/ai-team exists but is incomplete: remove it and run this again'; exit 4; }; mkdir -p $HOME/.local/share && t=$(mktemp -d $HOME/.local/share/ai-team.XXXXXX) && curl -fsSL https://codeload.github.com/gsus67/omarchy-ai-team/tar.gz/refs/heads/main | tar xz --strip-components=1 -C $t && mv $t $d || { rm -rf $t; exit 4; }; }; } && mkdir -p $HOME/.local/bin && ln -sf $d/bin/ai-team $HOME/.local/bin/ai-team || exit 4;"
+set "P1=%P1% { [ -x $d/bin/ai-team ] || { [ ! -e $d ] || { echo 'The folder ~/.local/share/ai-team exists but is incomplete: remove it and run this again'; exit 4; }; mkdir -p $HOME/.local/share && t=$(mktemp -d $HOME/.local/share/ai-team.XXXXXX) && curl -fsSL --connect-timeout 15 --max-time 300 https://codeload.github.com/gsus67/omarchy-ai-team/tar.gz/refs/heads/main | tar xz --strip-components=1 -C $t && mv $t $d || { rm -rf $t; exit 4; }; }; } && mkdir -p $HOME/.local/bin && ln -sf $d/bin/ai-team $HOME/.local/bin/ai-team || exit 4;"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 || { echo 'ai-team was installed but is not in PATH'; exit 4; }"
 set "P2=%PB% s() { o=$(ai-team web start 2>&1 </dev/null) || { cat <<<$o >&2; exit 5; }; c=$(LC_ALL=C grep -oE '[A-Z2-9]{4}-[A-Z2-9]{4}' <<<$o | head -n 1); };"
 set "P2=%P2% s; [[ -n $c ]] || { ai-team web stop >/dev/null 2>&1; s; };"
@@ -56,11 +56,12 @@ if "%COPIED%"=="1" (echo Code copied to the clipboard: paste it ^(Ctrl+V^) in th
 set "CODE="
 
 set "BROWSER="
-for %%p in ("%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%ProgramFiles%\Google\Chrome\Application\chrome.exe") do if not defined BROWSER if exist %%p set "BROWSER=%%~p"
+for %%p in ("%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe") do if not defined BROWSER if exist %%p set "BROWSER=%%~p"
 if not defined BROWSER goto plain
-rem --user-data-dir: separate profile, so --app opens its own window even if the
+rem --user-data-dir: separate profile (one folder per browser), so --app opens its own window even if the
 rem browser is already running, and your own profile and cookies are not touched.
-start "" "%BROWSER%" --app=%URL% --user-data-dir="%LOCALAPPDATA%\ai-team-web" --no-first-run
+for %%f in ("%BROWSER%") do set "BNAME=%%~nf"
+start "" "%BROWSER%" --app=%URL% --user-data-dir="%LOCALAPPDATA%\ai-team-web\%BNAME%" --no-first-run
 goto wait
 :plain
 echo.
