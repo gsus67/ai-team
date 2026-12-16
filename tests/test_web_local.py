@@ -1106,6 +1106,28 @@ class StaticAssetTests(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn('--window-size=640,680', lines[0])
 
+    def test_the_windows_launcher_installs_wsl_only_after_a_yes_and_never_runs_sudo(self):
+        lines = (ROOT / 'windows/ai-team-web.cmd').read_bytes().decode('ascii').split('\r\n')
+        offers = [i for i, line in enumerate(lines) if line.startswith('"%CHOICE%" /c SN ')]
+        self.assertEqual(len(offers), 2)
+        for i in offers:
+            self.assertEqual(lines[i + 1], 'if not "%errorlevel%"=="1" goto end')
+        elevated = [i for i, line in enumerate(lines) if 'RunAs' in line]
+        self.assertEqual(len(elevated), 1)
+        self.assertIn("'--install','-d','Ubuntu-24.04'", lines[elevated[0]])
+        self.assertLess(offers[0], elevated[0])
+        self.assertLess(lines.index('if "%MODE%"=="stop" goto end'), offers[0])
+        self.assertLess(offers[1], lines.index('"%WSLEXE%" --install -d Ubuntu-24.04'))
+        # A too old Python has its own exit code, so only that case gets the offer.
+        self.assertIn('if "%errorlevel%"=="7" goto oldpy', lines)
+        self.assertEqual(sum(line.count('exit 7;') for line in lines), 1)
+        for target in re.findall(r'\bgoto (\w+)', '\n'.join(lines)):
+            self.assertIn(f':{target}', lines)
+        # sudo only shows up as text: comments, echo lines and quoted bash strings.
+        for line in lines:
+            if not line.startswith(('rem ', 'echo ')):
+                self.assertNotRegex(re.sub(r"'[^']*'", '', line), r'\bsudo\b')
+
 
 class ProcessTests(unittest.TestCase):
     """Servidor real en otro proceso, con HOME/XDG temporales."""
