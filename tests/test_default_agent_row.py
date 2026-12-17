@@ -14,7 +14,7 @@ import harness
 
 
 def source(name):
-    return (ROOT / name).read_text()
+    return (ROOT / 'ui' / name).read_text()
 
 
 class ChiefRowTests(unittest.TestCase):

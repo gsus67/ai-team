@@ -179,7 +179,7 @@ SMOKE = r'''
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; left: true }
-    Harness.HarnessContent {
+    HarnessUi.HarnessContent {
       id: windowProbe
       anchors.fill: parent
       onCommandRequested: args => { var seen = windowRequests.slice(); seen.push(args); windowRequests = seen }
@@ -1063,7 +1063,7 @@ def main():
         for name in ("Commons", "Ui"):
             (directory / name).symlink_to(omarchy / name, target_is_directory=True)
         (directory / "Plugin").symlink_to(ROOT, target_is_directory=True)
-        host = ('import QtQuick\nimport Quickshell\nimport Quickshell.Io\nimport qs.Commons\n' + ('import QtTest\n' if args.smoke else '') + 'import "Plugin" as Harness\n'
+        host = ('import QtQuick\nimport Quickshell\nimport Quickshell.Io\nimport qs.Commons\n' + ('import QtTest\n' if args.smoke else '') + 'import "Plugin" as Harness\nimport "Plugin/ui" as HarnessUi\n'
                 'ShellRoot {\n'
                 '  PanelWindow {\n    implicitHeight: 32\n    color: "transparent"\n'
                 '    exclusionMode: ExclusionMode.Ignore\n'
