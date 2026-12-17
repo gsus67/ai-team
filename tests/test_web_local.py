@@ -1128,6 +1128,22 @@ class StaticAssetTests(unittest.TestCase):
             if not line.startswith(('rem ', 'echo ')):
                 self.assertNotRegex(re.sub(r"'[^']*'", '', line), r'\bsudo\b')
 
+    def test_the_windows_launcher_refreshes_only_a_tarball_install_and_keeps_it_on_failure(self):
+        lines = (ROOT / 'windows/ai-team-web.cmd').read_bytes().decode('ascii').split('\r\n')
+        sets = [line for line in lines if line.startswith('set "P1=')]
+        snippet = ' '.join(line[len('set "P1='):-1].removeprefix('%P1% ').replace('%PB%', '') for line in sets)
+        self.assertNotIn('"', snippet)
+        self.assertNotIn('%', snippet)
+        self.assertNotRegex(re.sub(r"'[^']*'", '', snippet), r'\bsudo\b')
+        guard = 'if [ -x $d/bin/ai-team ] && [ ! -L $d ] && [ ! -e $d/.git ]; then'
+        self.assertIn(guard, snippet)
+        update = snippet[snippet.index(guard):snippet.index('command -v ai-team >/dev/null 2>&1 && exit 0;')]
+        self.assertIn('curl -fsSL --connect-timeout 15 --max-time 60 ', update)
+        self.assertIn('mv -T $d $d.old.$$', update)
+        self.assertIn('mv -T $d.old.$$ $d', update)
+        self.assertIn('could not check for updates', update)
+        self.assertNotRegex(update, r'\bexit\b')
+
 
 class ProcessTests(unittest.TestCase):
     """Servidor real en otro proceso, con HOME/XDG temporales."""

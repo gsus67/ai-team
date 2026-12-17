@@ -1,8 +1,9 @@
 @echo off
 rem AI Team local web UI on Windows: double-click this file.
-rem It uses WSL2: installs ai-team there if missing (no root), starts the
-rem server, opens the UI as an app window (Edge, else Chrome) and copies the
-rem single-use code to the clipboard.
+rem It uses WSL2: installs ai-team there if missing (no root) or refreshes a
+rem tarball install (not a git clone or a link), starts the server, opens
+rem the UI as an app window (Edge, else Chrome) and copies the single-use
+rem code to the clipboard.
 rem If WSL is missing, or its python3 is too old, it offers to run wsl --install
 rem and does it only after a yes. It never elevates itself: Windows shows UAC.
 rem wsl -e runs bash directly (no default login shell expanding the snippets).
@@ -24,6 +25,10 @@ if not "%DISTRO%"=="" set WSLARGS=-d "%DISTRO%"
 set "PB=export PATH=$HOME/.local/bin:$PATH;"
 set "P1=%PB%"
 set "P1=%P1% [ $(id -u) -ne 0 ] || { echo 'You are root in this distro (a fresh distro may default to root). AI Team is not installed as root: set a normal default user (a default= line under [user] in /etc/wsl.conf, then wsl --shutdown) and run this again.'; exit 3; }; python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || { echo 'AI Team needs python3 3.11 or newer. Use Ubuntu 24.04: in PowerShell run wsl --install -d Ubuntu-24.04 (a plain apt install python3 does not give 3.11 on Ubuntu 22.04), or install python 3.11+ in this distro yourself. This launcher never runs sudo.'; exit 7; };"
+set "P1=%P1% d=$HOME/.local/share/ai-team; if [ -x $d/bin/ai-team ] && [ ! -L $d ] && [ ! -e $d/.git ]; then"
+set "P1=%P1% if echo 'Checking for updates...'; t=$(mktemp -d $d.XXXXXX) && curl -fsSL --connect-timeout 15 --max-time 60 https://codeload.github.com/gsus67/omarchy-ai-team/tar.gz/refs/heads/main | tar xz --strip-components=1 -C $t && [ -x $t/bin/ai-team ]; then"
+set "P1=%P1% if mv -T $d $d.old.$$ && { mv -T $t $d || { mv -T $d.old.$$ $d; false; }; }; then rm -rf $d.old.$$; else echo 'Warning: could not install the update; using the installed version.'; fi;"
+set "P1=%P1% else echo 'Warning: could not check for updates; using the installed version.'; fi; rm -rf $t; fi;"
 set "P1=%P1% command -v ai-team >/dev/null 2>&1 && exit 0;"
 set "P1=%P1% command -v curl >/dev/null 2>&1 || { echo 'curl is missing. Run this yourself in Ubuntu: sudo apt update && sudo apt install -y curl'; exit 3; };"
 set "P1=%P1% d=$HOME/.local/share/ai-team; echo 'Installing AI Team in ~/.local/share/ai-team (no root, no git)...';"
