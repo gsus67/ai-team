@@ -9,7 +9,7 @@ OLD_ICON = '\U000f06a9'              # AI Team's former robot, too close to the 
 
 class UsageSummaryUiTests(unittest.TestCase):
     def test_the_front_page_lists_one_clickable_row_of_bars_per_account_below_the_switches(self):
-        source = (ROOT / 'HarnessContent.qml').read_text()
+        source = (ROOT / 'ui/HarnessContent.qml').read_text()
         block = re.search(r'objectName: "usage-summary".*?(?=\n        RowLayout \{\n          Layout\.fillWidth: true\n          spacing: Style\.space\(2\)\n          Ui\.Button \{\n            objectName: "launch-default")', source, re.S)
         self.assertTrue(block, 'the usage summary is missing')
         block = block.group(0)
@@ -22,14 +22,14 @@ class UsageSummaryUiTests(unittest.TestCase):
         self.assertLess(source.index('objectName: "usage-summary"'), source.index('objectName: "launch-default"'))
 
     def test_the_detail_page_is_mounted_for_the_clicked_account(self):
-        source = (ROOT / 'HarnessContent.qml').read_text()
+        source = (ROOT / 'ui/HarnessContent.qml').read_text()
         mount = re.search(r'UsagePage \{.*?\n      \}\n', source, re.S)
         self.assertTrue(mount, 'the detail page is not mounted')
         self.assertIn('visible: root.page === "usage"', mount.group(0))
         self.assertIn('root.usageAccount', mount.group(0))
 
     def test_usage_notice_is_visible_below_the_account_tier_when_present(self):
-        source = (ROOT / 'UsagePage.qml').read_text()
+        source = (ROOT / 'ui/UsagePage.qml').read_text()
         header = source[source.index('root.account.tier'):source.index('Heading { text: root.tr("Límites") }')]
         self.assertIn('text: root.account.notice || ""', header)
         self.assertIn('visible: text !== ""', header)
@@ -38,41 +38,41 @@ class UsageSummaryUiTests(unittest.TestCase):
 
     def test_bars_and_detail_follow_the_theme_and_flag_high_usage(self):
         for name in ('UsageBar.qml', 'UsageRow.qml', 'UsagePage.qml'):
-            source = (ROOT / name).read_text()
+            source = (ROOT / 'ui' / name).read_text()
             self.assertNotRegex(source, r'#[0-9a-fA-F]{3,8}\b', name)
-        self.assertIn('Commons.Color.urgent', (ROOT / 'UsageBar.qml').read_text())
-        self.assertIn('>= 90', (ROOT / 'UsageBar.qml').read_text())
+        self.assertIn('Commons.Color.urgent', (ROOT / 'ui/UsageBar.qml').read_text())
+        self.assertIn('>= 90', (ROOT / 'ui/UsageBar.qml').read_text())
 
     def test_the_detail_page_gives_window_labels_room_instead_of_clipping_them(self):
-        self.assertIn('property real labelWidth', (ROOT / 'UsageBar.qml').read_text())
-        page = (ROOT / 'UsagePage.qml').read_text()
+        self.assertIn('property real labelWidth', (ROOT / 'ui/UsageBar.qml').read_text())
+        page = (ROOT / 'ui/UsagePage.qml').read_text()
         self.assertRegex(page, r'limitLabelWidth: root\.account\.id === "antigravity" \? root\.width \* [0-9.]+ : Style\.space\(96\)')
         self.assertIn('labelWidth: root.limitLabelWidth', page)
         self.assertIn('Layout.leftMargin: root.limitLabelWidth + Style.space(4)', page)
 
     def test_bars_use_the_same_theme_colors_and_motion_as_the_official_meter(self):
-        source = (ROOT / 'UsageBar.qml').read_text()
+        source = (ROOT / 'ui/UsageBar.qml').read_text()
         self.assertIn('root.high ? Commons.Color.urgent : Commons.Color.foreground', source)
         self.assertIn('Style.selectedFillFor(Commons.Color.foreground, Commons.Color.accent)', source)
         self.assertIn('Behavior on width', source)
         self.assertIn('metrics.controlHeight * 0.14', source)
 
     def test_every_row_and_section_is_closed_by_a_discreet_divider(self):
-        row = (ROOT / 'CompactRow.qml').read_text()
+        row = (ROOT / 'ui/CompactRow.qml').read_text()
         self.assertIn('property bool divider: true', row)
         self.assertIn('Ui.PanelSeparator', row)
         self.assertIn('strength: 0.08', row)
-        self.assertIn('Ui.PanelSeparator', (ROOT / 'UsageRow.qml').read_text())
-        page = (ROOT / 'UsagePage.qml').read_text()
+        self.assertIn('Ui.PanelSeparator', (ROOT / 'ui/UsageRow.qml').read_text())
+        page = (ROOT / 'ui/UsagePage.qml').read_text()
         self.assertGreaterEqual(page.count('Ui.PanelSeparator'), 4)
 
     def test_the_front_page_has_no_doubled_line_before_the_launcher(self):
-        source = (ROOT / 'HarnessContent.qml').read_text()
+        source = (ROOT / 'ui/HarnessContent.qml').read_text()
         self.assertNotIn('Ui.PanelSeparator { Layout.fillWidth: true }\n\n        RowLayout {\n          Layout.fillWidth: true\n          spacing: Style.space(2)\n          Ui.Button {\n            objectName: "launch-default"', source)
 
     def test_the_error_detail_visibility_is_always_a_boolean(self):
         # `a && (b || c)` can evaluate to undefined and QML then logs "Unable to assign [undefined] to bool" on every open.
-        source = (ROOT / 'HarnessContent.qml').read_text()
+        source = (ROOT / 'ui/HarnessContent.qml').read_text()
         self.assertIn('visible: !!(statusLine.truncated && (root.errorText || root.snapshot.warning))', source)
 
     def test_the_bar_icon_differs_from_the_consumption_panel_icon(self):

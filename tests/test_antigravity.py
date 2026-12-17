@@ -708,7 +708,7 @@ class AntigravityPanelTests(unittest.TestCase):
     root = Path(__file__).resolve().parents[1]
 
     def test_settings_and_preview_list_antigravity_after_muse(self):
-        settings = (self.root / 'SettingsPage.qml').read_text()
+        settings = (self.root / 'ui/SettingsPage.qml').read_text()
         self.assertTrue('["claude", "codex", "pi", "muse", "antigravity"]' in settings)
         preview = (self.root / 'tools/preview.py').read_text()
         self.assertTrue('("claude", "codex", "pi", "muse", "agy")' in preview)

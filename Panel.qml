@@ -1,5 +1,6 @@
 import QtQuick
-import "I18n.js" as I18n
+import "ui/I18n.js" as I18n
+import "ui"
 import Quickshell
 import Quickshell.Io
 import qs.Ui as Ui
