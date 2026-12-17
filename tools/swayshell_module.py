@@ -95,8 +95,12 @@ def build(source_root: Path, destination: Path) -> list[Path]:
         src = source_root / rel
         if not src.is_file():
             continue
-        root_files.append((rel, src))
-        seen.add(rel)
+        # The module is flat: the shared components in ui/ land next to SwayPanel.qml.
+        target_rel = rel.relative_to('ui') if rel.parts[0] == 'ui' else rel
+        if target_rel in seen:
+            raise FileExistsError(f'Two files share a module path: {target_rel.as_posix()}')
+        root_files.append((target_rel, src))
+        seen.add(target_rel)
 
     for target_rel, _src in swayshell_files:
         if target_rel in seen:

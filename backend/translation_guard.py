@@ -127,7 +127,7 @@ def unwrapped(text, language, filename=''):
 def qml_sources(root):
     swayshell = root / 'swayshell'
     extra = sorted(swayshell.rglob('*.qml')) if swayshell.is_dir() else []
-    return sorted(root.glob('*.qml')) + extra
+    return sorted(root.glob('*.qml')) + sorted((root / 'ui').glob('*.qml')) + extra
 
 
 def sources(root):

@@ -24,7 +24,7 @@ def main(argv=None):
 
     root = (args.root or ROOT).resolve()
     shell = args.import_path.resolve()
-    qml_files = sorted(root.rglob("*.qml") if args.root is not None and root != ROOT.resolve() else root.glob("*.qml"))
+    qml_files = sorted(root.rglob("*.qml") if args.root is not None and root != ROOT.resolve() else [*root.glob("*.qml"), *root.glob("ui/*.qml")])
 
     with tempfile.TemporaryDirectory(prefix="ai-team-qml-imports-") as directory:
         (Path(directory) / "qs").symlink_to(shell, target_is_directory=True)

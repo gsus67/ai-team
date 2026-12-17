@@ -176,7 +176,7 @@ class SwayshellModuleTests(unittest.TestCase):
         self.assertNotIn('LC_ALL', text)
 
     def test_shim_covers_every_ui_type_and_commons_member(self):
-        shared_qml = [p for p in sorted(ROOT.glob('*.qml')) if p.name != 'Panel.qml']
+        shared_qml = sorted((ROOT / 'ui').glob('*.qml'))
         sway_panel = ROOT / 'swayshell/SwayPanel.qml'
         if sway_panel.is_file():
             shared_qml.append(sway_panel)

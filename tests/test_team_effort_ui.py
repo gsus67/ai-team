@@ -37,13 +37,13 @@ class TeamEffortUiTests(unittest.TestCase):
                 plugin.mkdir()
                 (plugin / "shim").symlink_to(ROOT / "swayshell/shim", target_is_directory=True)
                 for name in ("TeamPage.qml", "RoomyDropdown.qml", "WrapButtonGroup.qml", "CompactRow.qml"):
-                    source = (ROOT / name).read_text(encoding="utf-8")
+                    source = (ROOT / "ui" / name).read_text(encoding="utf-8")
                     (plugin / name).write_text(rewrite_imports(source), encoding="utf-8")
-                shutil.copyfile(ROOT / "I18n.js", plugin / "I18n.js")
+                shutil.copyfile(ROOT / "ui/I18n.js", plugin / "I18n.js")
             else:
                 for name in ("Commons", "Ui"):
                     (directory / name).symlink_to(shell / name, target_is_directory=True)
-                plugin.symlink_to(ROOT, target_is_directory=True)
+                plugin.symlink_to(ROOT / "ui", target_is_directory=True)
             shutil.copyfile(ROOT / "tests/qml/tst_team_effort.qml", directory / "shell.qml")
             env = {**os.environ, "HOME": temp, "QT_QPA_PLATFORM": "offscreen",
                    "QT_QPA_PLATFORMTHEME": "", "QT_QUICK_CONTROLS_STYLE": "Basic",

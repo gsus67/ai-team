@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def qml_sources(root: Path = ROOT) -> list[Path]:
     swayshell = root / 'swayshell'
     extra = sorted(swayshell.rglob('*.qml')) if swayshell.is_dir() else []
-    return sorted(root.glob('*.qml')) + extra
+    return sorted(root.glob('*.qml')) + sorted((root / 'ui').glob('*.qml')) + extra
 
 
 class QmlThemeTests(unittest.TestCase):

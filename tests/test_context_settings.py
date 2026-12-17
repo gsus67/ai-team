@@ -170,7 +170,7 @@ class ContextPageDefaultScopeTests(unittest.TestCase):
         return re.findall(r'value:\s*"([^"]+)"', block.group(1)) if block else []
 
     def test_the_context_tab_opens_with_the_boss_role_selected(self):
-        source = (Path(__file__).resolve().parents[1] / 'ContextPage.qml').read_text()
+        source = (Path(__file__).resolve().parents[1] / 'ui/ContextPage.qml').read_text()
         self.assertEqual(self.default_scope(source), 'jefe')
         self.assertIn(self.default_scope(source), self.scope_options(source))
 

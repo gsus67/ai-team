@@ -16,13 +16,13 @@ def text_blocks(source):
 
 class QmlSecurityTests(unittest.TestCase):
     def test_every_text_is_plain_because_third_party_markup_can_fetch_remote_urls(self):
-        for path in ROOT.glob('*.qml'):
+        for path in [*ROOT.glob('*.qml'), *ROOT.glob('ui/*.qml')]:
             for line, block in text_blocks(path.read_text()):
                 self.assertIn('Text.PlainText', block, f'{path.name}:{line}')
 
     def test_no_markup_format_or_remote_url(self):
         pattern = re.compile(r'RichText|StyledText|MarkdownText|AutoText|https?://')
-        for path in ROOT.glob('*.qml'):
+        for path in [*ROOT.glob('*.qml'), *ROOT.glob('ui/*.qml')]:
             self.assertIsNone(pattern.search(path.read_text()), path.name)
 
 
