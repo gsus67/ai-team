@@ -1104,5 +1104,19 @@
   "El código caducó. Inicia sesión de nuevo.": "The code expired. Sign in again.",
   "El inicio de sesión terminó.": "The sign-in ended.",
   "Copiar código": "Copy code",
-  "Se perdió la conexión con el servidor local; se detuvo el sondeo. Pulsa Actualizar vista para reintentar.": "Lost the connection to the local server; polling stopped. Press Refresh view to retry."
+  "Se perdió la conexión con el servidor local; se detuvo el sondeo. Pulsa Actualizar vista para reintentar.": "Lost the connection to the local server; polling stopped. Press Refresh view to retry.",
+  "El agente de pruebas no entregó el informe de cinco campos.": "The test agent did not deliver the five-field report.",
+  "Cuota desconocida: no se lanzan más agentes.": "Quota unknown: no more agents are launched.",
+  "Interrumpido por una señal: agentes terminados, no se lanzan más lotes.": "Interrupted by a signal: agents terminated, no more batches are launched.",
+  "{label} va por el {used} % y el límite es {limit} %: no se lanzan más agentes.": "{label} is at {used} % and the limit is {limit} %: no more agents are launched.",
+  "El rol de pruebas está desactivado.": "The test role is disabled.",
+  "El paralelismo debe estar entre 1 y {maximo}.": "Parallelism must be between 1 and {maximo}.",
+  "Más de {limite} agentes necesitan confirmación explícita (--yes).": "More than {limite} agents need explicit confirmation (--yes).",
+  "{n} de {total} agentes ejecutados, {failed} fallidos. Aislamiento: {modo}.": "{n} of {total} agents run, {failed} failed. Isolation: {modo}.",
+  "Confirmar más de 5 agentes.": "Confirm more than 5 agents.",
+  "Pruebas": "Tests",
+  "La política de contexto está desactivada: el rol de pruebas no se lanza.": "The context policy is disabled: the test role is not launched.",
+  "La carpeta de pruebas no puede ser HOME, un ancestro de HOME ni /.": "The test folder cannot be HOME, an ancestor of HOME or /.",
+  "CLI y lecturas fuera del sandbox; solo los comandos con prefijo van aislados.": "CLI and reads run outside the sandbox; only commands with the prefix are isolated.",
+  "Cooperativo: sin sandbox, solo se instruye al agente.": "Cooperative: no sandbox, the agent is only instructed."
 }

@@ -483,7 +483,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--settings')
     parser.add_argument('--agent', choices=('claude', 'claude-2', 'codex', 'codex-2', 'pi', 'muse', 'antigravity'), required=True)
-    parser.add_argument('--role', choices=context_policy.ROLES, required=True)
+    parser.add_argument('--role', choices=context_policy.RUNNABLE, required=True)
     parser.add_argument('--cwd', required=True)
     parser.add_argument('--context-override', type=json.loads)
     parser.add_argument('native', nargs=argparse.REMAINDER)

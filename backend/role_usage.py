@@ -19,7 +19,7 @@ import usage_summary
 from i18n import tr
 
 ROLES = team.CONTEXT_ROLES
-ACCOUNT_ROWS = ROLES + ('muse', 'otros')  # Accounting rows have no settings, model, recipe or ledger entry
+ACCOUNT_ROWS = ROLES + (team.TESTED, 'muse', 'otros')  # Accounting rows have no settings, model, recipe or ledger entry
 WORKERS = usage_start.WORKERS
 
 
@@ -137,7 +137,7 @@ def summary(agents, *, window_days=7):
             if muse is not None:
                 amounts['muse'], caches['muse'] = muse
                 if not native:
-                    for role in (*ROLES, 'otros'):
+                    for role in (*ROLES, team.TESTED, 'otros'):
                         amounts[role] = caches[role] = 0
             elif measured is not None:
                 # Missing Muse data does not hide known accounts: the total is explicitly partial.
@@ -151,7 +151,7 @@ def summary(agents, *, window_days=7):
     total = None if None in amounts.values() else sum(amounts.values())
     cache = None if None in caches.values() else sum(caches.values())
     names = {'jefe': tr('Jefe'), 'plan': tr('Planificar'), 'code': tr('Programar'), 'review': tr('Revisar'),
-             'simple': tr('Sencillas'), 'muse': 'Muse', 'otros': tr('Otros')}
+             'simple': tr('Sencillas'), 'tested': tr('Pruebas'), 'muse': 'Muse', 'otros': tr('Otros')}
     pending = bool(native) and full_measurement is None or muse_missing
     return {'since': measured['since'].isoformat() if measured else None, 'start': start.isoformat() if start else None,
             'asOf': measured['asOf'].isoformat() if measured else None, 'windowDays': window_days,
@@ -163,4 +163,4 @@ def summary(agents, *, window_days=7):
             'roles': [{'role': role, 'name': names[role], 'share': _share(amounts[role], total),
                        'tokens': None if amounts[role] is None else usage_summary.tokens_text(amounts[role]),
                        'cache': None if caches[role] is None else usage_summary.tokens_text(caches[role])}
-                      for role in ACCOUNT_ROWS if role != 'muse' or muse_enabled]}
+                      for role in ACCOUNT_ROWS if (role != 'muse' or muse_enabled) and (role != team.TESTED or amounts[role])]}  # tested shows once it has run
