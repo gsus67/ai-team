@@ -1158,6 +1158,8 @@ def _main(argv=None):
     usage_guard.add_argument('percent', type=int)
     team_github = commands.add_parser('team-github', help=tr('Activar o desactivar el flujo GitHub por tarea'))
     team_github.add_argument('enabled', choices=('true', 'false'))
+    team_specialty = commands.add_parser('team-specialty', help=tr('Activar o desactivar los prompts por especialidad'))
+    team_specialty.add_argument('enabled', choices=('true', 'false'))
     team_second_coder = commands.add_parser('team-second-coder', help=tr('Activar o desactivar Programar 2'))
     team_second_coder.add_argument('enabled', choices=('true', 'false'))
     usage_window_command = commands.add_parser('usage-window', help=tr('Elegir la ventana de medición del consumo'))
@@ -1427,6 +1429,10 @@ def _main(argv=None):
             if config.get('team', {}).get('enabled'):
                 manage_component(config, 'team', 'sync')
             message = tr('Flujo GitHub guardado.')
+        elif args.command == 'team-specialty':
+            team.set_specialty_prompts(config, args.enabled == 'true')
+            save_config(config)
+            message = tr('Prompts por especialidad guardados.')
         elif args.command == 'team-second-coder':
             team.set_second_coder(config, args.enabled == 'true')
             save_config(config)

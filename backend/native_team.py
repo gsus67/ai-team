@@ -63,7 +63,7 @@ def instruction(original,paths,enabled,*,team=None,settings_file=None):
 
 def digest(paths,settings_file,*,team=None):
     value=hashlib.sha256(text(paths,settings_file,team=team).encode())
-    for name in ('native_team.py','team.py','native_skills.py','native_pi.py','native_launcher.py','context_policy.py','context_state.py','context_run.py'):
+    for name in ('native_team.py','team.py','native_skills.py','native_pi.py','native_launcher.py','context_policy.py','context_state.py','context_run.py','specialty.py','specialty_templates.json'):
         value.update(Path(__file__).with_name(name).read_bytes())
     return value.hexdigest()
 

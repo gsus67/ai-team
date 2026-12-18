@@ -16,9 +16,10 @@ INSTRUCTIONS = {
     'nous_quota.py': {'extension'},
     'ai_check.py': {'prompt_for'},
     'tested.py': {'focus', 'prompt'},
+    'specialty.py': {'prompt', '_section'},
 }
 INSTRUCTION_CONSTANTS = {'USAGE_GUARD_MESSAGE', 'SECURITY_DESCRIPTION', 'TOKENS_DESCRIPTION', 'SECURITY_TEXT',
-                         'TOKENS_TEXT', 'SECURITY_COMMANDS', 'SECURITY_LESSONS', 'TOKENS_COMMANDS'}
+                         'TOKENS_TEXT', 'AUDIT', 'SECURITY_COMMANDS', 'SECURITY_LESSONS', 'TOKENS_COMMANDS'}
 PROPER = {'AI Team', 'ECC Memory Vault', 'Superpowers', 'Claude', 'Claude Code', 'Codex',
           'Codex-2', 'Pi', 'Muse', 'Muse Code', 'Antigravity', 'Grok', 'Nous', 'xAI', 'English', 'Español', 'Tokens', 'Git', 'Python',
           'Node', 'Ruff', 'ShellCheck', 'Gitleaks', 'OSV-Scanner', 'Semgrep', 'qmllint',
