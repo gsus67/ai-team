@@ -15,6 +15,7 @@ INSTRUCTIONS = {
     'native_plugins.py': {'codex_instructions'},
     'nous_quota.py': {'extension'},
     'ai_check.py': {'prompt_for'},
+    'tested.py': {'focus', 'prompt'},
 }
 INSTRUCTION_CONSTANTS = {'USAGE_GUARD_MESSAGE', 'SECURITY_DESCRIPTION', 'TOKENS_DESCRIPTION', 'SECURITY_TEXT',
                          'TOKENS_TEXT', 'SECURITY_COMMANDS', 'SECURITY_LESSONS', 'TOKENS_COMMANDS'}

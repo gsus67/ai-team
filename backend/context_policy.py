@@ -16,6 +16,7 @@ class ContextPolicyError(ValueError):
 
 
 ROLES = team.CONTEXT_ROLES
+RUNNABLE = (*ROLES, team.TESTED)  # roles a worker run may name; only ROLES have editable settings
 NUMERIC = ('compact_at_tokens', 'compact_floor_tokens', 'worker_report_max_tokens')
 WINDOW = 'read_window_lines'
 IDLE_TTL = 'idle_cache_ttl_minutes'
@@ -100,7 +101,7 @@ def settings(config):
 
 def resolve(config, role='jefe', *, override=None):
     """Precedence: invocation (with reason), role, user settings, recommendations."""
-    if role not in ROLES:
+    if role not in RUNNABLE:
         raise ContextPolicyError(tr('El papel de contexto no es válido.'))
     value = settings(config)
     roles = value.pop('roles')

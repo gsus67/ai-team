@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
-WORKERS = ('plan', 'code', 'review', 'simple')  # same as team.ROLES; standalone, loaded by path
+WORKERS = ('plan', 'code', 'review', 'simple', 'tested')  # team.ROLES + team.TESTED; standalone, loaded by path
 MAX_START_BYTES = 4096
 WINDOW_DAYS = (7, 30)
 DEFAULT_WINDOW_DAYS = 7

@@ -185,9 +185,10 @@ class RoleUsageTests(unittest.TestCase):
         self.assertIsNone(result['total'])
 
     def test_otros_is_an_accounting_row_without_becoming_a_worker_role(self):
+        import team
         self.assertNotIn('otros', role_usage.WORKERS)
         self.assertNotIn('otros', role_usage.ROLES)
-        self.assertEqual(role_usage.ACCOUNT_ROWS, role_usage.ROLES + ('muse', 'otros'))
+        self.assertEqual(role_usage.ACCOUNT_ROWS, role_usage.ROLES + (team.TESTED, 'muse', 'otros'))
         role_usage.record('otros', 'claude', self.counters())
         self.assertFalse(role_usage.ledger().exists())
 
@@ -218,7 +219,7 @@ class RoleUsageTests(unittest.TestCase):
         self.assertEqual(team.CONTEXT_ROLES, ('jefe', *team.ROLES))
         self.assertIs(context_policy.ROLES, team.CONTEXT_ROLES)
         self.assertIs(role_usage.ROLES, team.CONTEXT_ROLES)
-        self.assertEqual(usage_start.WORKERS, team.ROLES)
+        self.assertEqual(usage_start.WORKERS, (*team.ROLES, team.TESTED))
 
     def test_record_does_not_prune_existing_history(self):
         old = self.row(datetime.now(timezone.utc) - timedelta(days=200), 5)
@@ -441,7 +442,7 @@ class RoleUsageTests(unittest.TestCase):
         self.breakdown('codex', 20)
         self.rows(*(self.row(at, 1, role=role, agent=agent) for at in (CUT, AS_OF) for role in role_usage.WORKERS for agent in ('claude', 'codex')))
         result = role_usage.summary(BOTH)
-        self.assertEqual(self.tokens(result), {'jefe': '30', 'plan': '4', 'code': '4', 'review': '4', 'simple': '4', 'otros': '0'})
+        self.assertEqual(self.tokens(result), {'jefe': '30', 'plan': '4', 'code': '4', 'review': '4', 'simple': '4', 'tested': '4', 'otros': '0'})
         self.assertEqual((result['since'], result['asOf']), (CUT.isoformat(), AS_OF.isoformat()))
 
     def test_workers_after_snapshot_time_are_excluded(self):

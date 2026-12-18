@@ -9,6 +9,7 @@ ROLES = ('plan', 'code', 'review', 'simple')
 CHIEF = 'jefe'
 CONTEXT_ROLES = (CHIEF, *ROLES)  # the one list of roles with a context policy; usage rows and CLIs reuse it
 SECOND_CODER = 'code2'
+TESTED = 'tested'  # optional worker role (backend/tested.py); outside ROLES/ALL_ROLES so team settings stay as they were
 ALL_ROLES = (*ROLES, SECOND_CODER)
 LABELS = dict(zip(ROLES, (tr('Planificar'), tr('Programar'), tr('Revisar'), tr('Tareas sencillas'))))
 LABELS[SECOND_CODER] = tr('Programar 2')
