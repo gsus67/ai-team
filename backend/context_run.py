@@ -15,6 +15,7 @@ import atomic_files
 import native_antigravity
 import native_launcher
 import role_usage
+import specialty
 import team
 
 REPORT_FIELDS = ('status', 'references', 'tests', 'error', 'pending')
@@ -347,6 +348,28 @@ def _agy_prompt_index(arguments):
     return None
 
 
+def _prompt_position(arguments, agent):
+    """Index of the task text in a native command, or None when it cannot be told apart from an option value."""
+    rest = arguments[1:]
+    if agent == 'claude':
+        switches = [i for i, word in enumerate(rest) if word in ('-p', '--print')]
+        if len(switches) == 1 and switches[0] + 1 < len(rest) and rest[switches[0] + 1].strip() and not rest[switches[0] + 1].startswith('-'):
+            return switches[0] + 2
+    elif agent in ('codex', 'codex-2'):
+        words = list(_codex_positionals(rest))
+        if not words or words[0][1] not in ('exec', 'e'):
+            return None
+        if '--' in rest:
+            return rest.index('--') + 2 if rest.index('--') + 2 == len(rest) else None
+        if len(words) == 2 and words[1][1] not in ('-', 'review', 'resume', 'fork') and words[1][0] == len(rest) - 1:
+            return words[1][0] + 1
+    elif agent == 'muse' and _muse_prompt_last(arguments):
+        return len(arguments) - 1
+    elif agent == 'antigravity':
+        return _agy_prompt_index(arguments)
+    return None
+
+
 def run(command, agent, role, config, cwd, *, override=None, output=None, profile=None):
     output = output or sys.stdout
     policy = context_policy.resolve(config, role, override=override)
@@ -377,6 +400,10 @@ def run(command, agent, role, config, cwd, *, override=None, output=None, profil
     text_overflow = False
     whole_output = agent in ('pi', 'muse', 'antigravity')
     prepared, environment, capsule = prepare(command, agent, role, config, cwd, override=override, profile=profile)
+    if specialty.enabled(config) and role != team.TESTED:
+        at = _prompt_position(prepared, agent)
+        if at is not None:
+            prepared[at] = specialty.prompt(prepared[at], cwd, role=role)
     measure = policy['measure_task_tokens'] and capsule is not None
     totals, turns = dict.fromkeys(COUNTERS, 0), 0
     if measure:
