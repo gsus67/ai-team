@@ -309,6 +309,8 @@ def _body(capsule, stable):
     else:
         text += ("Obrero: reporta por "+', '.join(p['worker_report_on'])+", nunca herramienta por herramienta. "
                  "Salida final JSON de cinco campos string: status, references, tests, error, pending; usa referencias de archivo:línea/ECC para contenido completo. ")
+    if capsule['role'] != 'jefe':
+        text += "Comprueba siempre `git diff` y ejecuta los tests propios antes de dar algo por hecho. "
     if _flag(p, 'task_plan_with_pointers'):
         if capsule['role'] in ('jefe', 'plan'):
             text += ("Cada encargo lleva objetivo, referencias archivo:línea, criterio de aceptación y una lista «no releer» "

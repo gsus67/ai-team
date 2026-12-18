@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import harness
+import team
 
 
 class ContextSettingsStoreTests(unittest.TestCase):
@@ -44,7 +45,7 @@ class ContextSettingsStoreTests(unittest.TestCase):
         self.assertEqual(context['settings']['read_window_lines'], 200)
         self.assertEqual(context['resolved']['jefe']['compact_at_tokens'], '100000')
         self.assertEqual(context['resolved']['code']['read_window_lines'], 200)
-        self.assertEqual(sorted(context['resolved']), ['code', 'jefe', 'plan', 'review', 'simple'])
+        self.assertEqual(sorted(context['resolved']), sorted(team.CONTEXT_ROLES))
 
     def test_status_never_materializes_defaults(self):
         self.run_cli('status')

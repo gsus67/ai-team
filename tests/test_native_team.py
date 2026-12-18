@@ -182,6 +182,13 @@ class NativeTeamTests(unittest.TestCase):
                 self.assertEqual(self.content(state=state), legacy_skill)
                 self.assertEqual(native_team.instruction('', paths, True, team=state), legacy_startup)
 
+    def test_good_practices_appear_once_with_and_without_github_flow(self):
+        for flow in (True, False):
+            skill = self.content(state={**self.state(), 'githubFlow': flow})
+            with self.subTest(flow=flow):
+                self.assertEqual(skill.count('comprobar siempre `git diff` y ejecutar los tests propios'), 1)
+                self.assertEqual(skill.count('al papel más ligero que baste'), 1)
+
     def test_github_flow_replaces_the_no_commit_rule_with_safe_task_workflow(self):
         state = {**self.state(), 'githubFlow': True}
         skill = self.content(state=state)
