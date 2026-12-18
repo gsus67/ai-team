@@ -306,6 +306,34 @@ ColumnLayout {
     spacing: root.metrics.xxs
     Text {
       Layout.fillWidth: true
+      text: root.tr("Prompts por especialidad")
+      textFormat: Text.PlainText
+      color: Commons.Color.foreground
+      font.family: root.fonts.family
+      font.pixelSize: root.fonts.body
+      elide: Text.ElideRight
+    }
+    Ui.ToggleSwitch {
+      objectName: "team-specialty-switch"
+      checked: root.info.specialtyPrompts === true
+      enabled: !root.busy
+      onToggled: root.commandRequested(["team-specialty", String(!checked)])
+    }
+  }
+  Text {
+    Layout.fillWidth: true
+    text: root.tr("Antepone a cada encargo un prompt de ingeniero senior según el lenguaje detectado por los nombres de archivo. Solo actúa con la política de contexto activa y no con Pi.")
+    textFormat: Text.PlainText
+    color: Commons.Color.muted
+    font.family: root.fonts.family
+    font.pixelSize: root.fonts.caption
+    wrapMode: Text.WordWrap
+  }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: root.metrics.xxs
+    Text {
+      Layout.fillWidth: true
       text: root.tr("Programar 2")
       textFormat: Text.PlainText
       color: Commons.Color.foreground
