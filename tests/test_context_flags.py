@@ -14,10 +14,11 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import context_policy
 import harness
+import team
 
 BOOLS = ('group_related_subtasks', 'explore_with_simple_role', 'handoff_on_pause', 'suggest_resume_after_idle')
 TTL = 'idle_cache_ttl_minutes'
-ROLES = ('jefe', 'plan', 'code', 'review', 'simple')
+ROLES = team.CONTEXT_ROLES
 OLD_FRESH = 'Abre un obrero nuevo por subtarea, con encargo autocontenido; no reanudes ni heredes su conversación. '
 
 
@@ -82,6 +83,15 @@ class InstructionTests(unittest.TestCase):
     def text(self, role='code', **setting):
         policy = context_policy.resolve({'context': setting}, role)
         return self.module.instructions(self.module.instance('codex', role, self.temp.name, policy))
+
+    def test_workers_check_git_diff_and_tests_once_whatever_the_flags(self):
+        phrase = 'Comprueba siempre `git diff` y ejecuta los tests propios antes de dar algo por hecho.'
+        off = {key: False for key in BOOLS + ('task_plan_with_pointers', 'bounded_reads', 'stable_prompt_prefix')}
+        for role in ('plan', 'code', 'review', 'simple'):
+            for setting in ({}, off):
+                with self.subTest(role=role, setting=setting):
+                    self.assertEqual(self.text(role, **setting).count(phrase), 1)
+        self.assertNotIn(phrase, self.text('jefe'))
 
     def test_grouping_is_asked_of_chief_and_planner_and_reshapes_the_fresh_worker_text(self):
         for role in ('jefe', 'plan'):

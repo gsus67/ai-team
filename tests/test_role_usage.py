@@ -213,9 +213,12 @@ class RoleUsageTests(unittest.TestCase):
     def test_otros_does_not_change_role_settings_models_or_recipes(self):
         import context_policy
         import team
+        import usage_start
         self.assertEqual(team.ROLES, ('plan', 'code', 'review', 'simple'))
-        self.assertEqual(context_policy.ROLES, ('jefe', 'plan', 'code', 'review', 'simple'))
-        self.assertEqual(role_usage.ROLES, ('jefe', 'plan', 'code', 'review', 'simple'))
+        self.assertEqual(team.CONTEXT_ROLES, ('jefe', *team.ROLES))
+        self.assertIs(context_policy.ROLES, team.CONTEXT_ROLES)
+        self.assertIs(role_usage.ROLES, team.CONTEXT_ROLES)
+        self.assertEqual(usage_start.WORKERS, team.ROLES)
 
     def test_record_does_not_prune_existing_history(self):
         old = self.row(datetime.now(timezone.utc) - timedelta(days=200), 5)

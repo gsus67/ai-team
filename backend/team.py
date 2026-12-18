@@ -6,6 +6,8 @@ import copy
 import re
 
 ROLES = ('plan', 'code', 'review', 'simple')
+CHIEF = 'jefe'
+CONTEXT_ROLES = (CHIEF, *ROLES)  # the one list of roles with a context policy; usage rows and CLIs reuse it
 SECOND_CODER = 'code2'
 ALL_ROLES = (*ROLES, SECOND_CODER)
 LABELS = dict(zip(ROLES, (tr('Planificar'), tr('Programar'), tr('Revisar'), tr('Tareas sencillas'))))

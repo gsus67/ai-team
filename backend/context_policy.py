@@ -7,6 +7,7 @@ report and checkpoint settings are resolved here for subsequent native consumers
 from copy import deepcopy
 from pathlib import Path
 
+import team
 from i18n import tr
 
 
@@ -14,7 +15,7 @@ class ContextPolicyError(ValueError):
     pass
 
 
-ROLES = ('jefe', 'plan', 'code', 'review', 'simple')
+ROLES = team.CONTEXT_ROLES
 NUMERIC = ('compact_at_tokens', 'compact_floor_tokens', 'worker_report_max_tokens')
 WINDOW = 'read_window_lines'
 IDLE_TTL = 'idle_cache_ttl_minutes'

@@ -13,11 +13,12 @@ import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import team
 import usage_start
 import usage_summary
 from i18n import tr
 
-ROLES = ('jefe', 'plan', 'code', 'review', 'simple')
+ROLES = team.CONTEXT_ROLES
 ACCOUNT_ROWS = ROLES + ('muse', 'otros')  # Accounting rows have no settings, model, recipe or ledger entry
 WORKERS = usage_start.WORKERS
 
