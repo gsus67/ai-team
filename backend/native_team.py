@@ -277,6 +277,12 @@ def review_rule(assignments):
             'propón de preferencia esa alternativa. ')
 
 
+# Always part of the delegation rules, with or without the context policy.
+def good_practices():
+    return ('Pide en cada encargo comprobar siempre `git diff` y ejecutar los tests propios antes de dar algo por hecho, '
+            'y encarga cada tarea al papel más ligero que baste, siempre con su modelo asignado. ')
+
+
 def text(paths, settings_file, team=None):
     import team as roles
     state = team or {}; assignments = state.get('roles', {})
@@ -304,6 +310,7 @@ def text(paths, settings_file, team=None):
         if state.get('githubFlow') is True else
         'Cada encargo será autocontenido: objetivo, archivos, criterio de aceptación, «no hagas commits» y «no encargues nada a otros modelos». '
     )
+    task_rule += good_practices()
     lines = ['---', 'name: '+ID,
              'description: "Úsala siempre que vayas a cambiar código: encarga programar y revisar a los modelos del equipo, y planificar o tareas sencillas cuando compense."',
              '---', '', '# Equipo por papeles', '']
