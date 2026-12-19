@@ -250,6 +250,8 @@
     const roles = Object.entries(state.team.roles || {});
     return section(null,
       row(grow(tr('Flujo GitHub por tarea')), toggle(state.team.githubFlow, state.team.githubFlow ? tr('Activada') : tr('Desactivada'), () => act('team-github', { enabled: !state.team.githubFlow }))),
+      row(grow(tr('Prompts por especialidad')), toggle(state.team.specialtyPrompts, state.team.specialtyPrompts ? tr('Activada') : tr('Desactivada'), () => act('team-specialty', { enabled: !state.team.specialtyPrompts }))),
+      row(grow(tr('Pruebas (tested)')), toggle(state.team.testedEnabled, state.team.testedEnabled ? tr('Activada') : tr('Desactivada'), () => act('team-tested', { enabled: !state.team.testedEnabled }))),
       row(grow(tr('Programar 2')), toggle(state.team.secondCoder, state.team.secondCoder ? tr('Activada') : tr('Desactivada'), () => act('team-second-coder', { enabled: !state.team.secondCoder }))),
       row(grow(tr('Límite de consumo')), toggle(guard.enabled, guard.enabled ? tr('Activada') : tr('Desactivada'), () => act('usage-guard', { enabled: !guard.enabled, percent: guard.percent })),
         percent, el('button', { type: 'button', disabled: pending, text: tr('Guardar'), on: { click: () => act('usage-guard', { enabled: guard.enabled, percent: Number.parseInt(percent.value, 10) || guard.percent }) } })),

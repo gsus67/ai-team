@@ -33,6 +33,14 @@ class RolesUiTests(unittest.TestCase):
         )
         self.assertLess(source.index('objectName: "team-github-switch"'), source.index('objectName: "team-second-coder-switch"'))
 
+    def test_tested_switch_wires_state_and_command(self):
+        source = (ROOT / 'ui/TeamPage.qml').read_text()
+        switch = re.search(r'Ui\.ToggleSwitch \{[^}]*objectName: "team-tested-switch"[^}]*\}', source, re.S)
+        self.assertIsNotNone(switch)
+        self.assertIn('checked: root.info.testedEnabled === true', switch[0])
+        self.assertIn('onToggled: root.commandRequested(["team-tested", String(!checked)])', switch[0])
+        self.assertIn('text: root.tr("Pruebas (tested)")', source)
+
     def test_second_coder_role_reuses_delegate_and_shows_only_when_enabled(self):
         config = {'agents': {'claude': True, 'muse': True, 'antigravity': True}}
         selected, catalog, free_pi = harness.team_context(config)
