@@ -219,8 +219,8 @@ The CLI that the main **Open default** button launches is chosen in the **Chief*
 
 Both are off by default.
 
-- **`tested` role**: N Claude Haiku agents (1–50, default 2; more than 5 asks for `--yes`) try the product as users, without reading code. Each command runs inside a `bwrap` sandbox with no network; without `bwrap` it falls back to a "cooperative" mode enforced by instruction only. Claude only; needs the context policy active and a known quota. Enable with `python3 backend/tested.py enable|disable` or in the panel/local web UI; launch with `python3 backend/tested.py run --parallel N`.
-- **Specialty prompts**: detect the stack from file names and prepend a senior-engineer profile (brief/full mode; read-only for planning, review and simple tasks). Toggle in the panel and the local web UI.
+- **`tested` role**: N Claude Haiku agents (1–50, default 2; more than 5 asks for `--yes`) try the product as users, instructed not to read code. Test commands run inside a `bwrap` sandbox with no network (the Claude CLI itself and its file reads stay outside it); without `bwrap` it falls back to a "cooperative" mode enforced by instruction only. Claude only; needs the context policy active and a known quota. Enable with `python3 backend/tested.py enable|disable` or in the panel/local web UI; launch with `python3 backend/tested.py run --parallel N`.
+- **Specialty prompts**: detect the stack from file names and prepend a senior-engineer profile (brief/full mode; read-only for planning, review and simple tasks). They apply to team tasks while the context policy is active. Toggle in the panel and the local web UI.
 
 Verified: two Haiku agents ran against this repo inside bwrap, reported without errors and left no processes or changes. Not verified: N above 2, non-Linux systems, bwrap-less cooperative mode on real projects, the specialty templates' effect on token use.
 
