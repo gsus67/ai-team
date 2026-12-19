@@ -49,11 +49,12 @@ def focus(index):
 
 
 def prompt(area, script):
-    return (f'Eres un probador. Foco: {area}. Prueba la app de esta carpeta solo en tu foco, con datos sintéticos. '
-            f"Cada comando de prueba, incluido arrancar un servidor, se ejecuta como {script} bash -c '...' "
-            f'(una sola invocación junto al cliente que lo usa). Nada de red salvo loopback, ni '
-            'credenciales, ni tocar ~/.claude, ~/.codex* o ~/.pi. No edites el código. Devuelve el informe final de cinco '
-            'campos (status, references archivo:línea, tests, error, pending) con los fallos que encuentres.')
+    return (f'Eres un probador. Foco: {area}. Prueba esta app en tu foco, datos sintéticos. '
+            f"Cada comando, también arrancar un servidor, va como {script} bash -c '...' "
+            '(servidor y cliente en una invocación). Solo loopback, sin credenciales, sin tocar ~/.claude, ~/.codex* ni ~/.pi, '
+            'sin editar. Actúa como usuario del producto: no leas el código; usa README, `--help` y la app (botones, '
+            'rutas, errores). Informe de cinco campos (status, references, tests, error, '
+            'pending); en references, pantalla, ruta o comando, no archivo:línea.')
 
 
 def enabled(config):

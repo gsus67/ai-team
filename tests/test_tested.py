@@ -311,12 +311,26 @@ class TestedTests(unittest.TestCase):
             self.skipTest('setsid or /proc missing')
         childfile = self.root / 'child'
         inner = f"echo \\$$ > {childfile}; trap '' TERM; exec sleep 300"
-        script = f'trap "" TERM; setsid sh -c "{inner}" & sleep 0.4; exit 0'
+        # the parent outlives one 1 s poll (which records the child) and then exits, orphaning it
+        script = f'trap "" TERM; setsid sh -c "{inner}" & sleep 1.5; exit 0'
         self.addCleanup(setattr, tested, 'STOP', False)
-        tested.STOP = True  # already cancelled when the agent starts
+        tested.STOP = False  # an earlier test may have left it set
+
+        def cancel_once_child_exists():
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if childfile.exists() and childfile.read_text().endswith('\n'):
+                    break
+                time.sleep(0.02)
+            time.sleep(1.3)  # a poll has seen the child by now
+            tested.STOP = True  # cancelled while the orphan holds the output
+
+        canceller = threading.Thread(target=cancel_once_child_exists)
         started = time.monotonic()
+        canceller.start()
         with patch.object(tested, 'GRACE', 1):
             tested.spawn_group(['sh', '-c', script], timeout=60, stdin=subprocess.DEVNULL, text=True, cwd=self.project)
+        canceller.join()
         self.assertLess(time.monotonic() - started, 10)
         self.assertTrue(self.gone(int(childfile.read_text())))
 
