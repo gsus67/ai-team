@@ -1160,6 +1160,8 @@ def _main(argv=None):
     team_github.add_argument('enabled', choices=('true', 'false'))
     team_specialty = commands.add_parser('team-specialty', help=tr('Activar o desactivar los prompts por especialidad'))
     team_specialty.add_argument('enabled', choices=('true', 'false'))
+    team_tested = commands.add_parser('team-tested', help=tr('Activar o desactivar el rol opcional de pruebas (tested)'))
+    team_tested.add_argument('enabled', choices=('true', 'false'))
     team_second_coder = commands.add_parser('team-second-coder', help=tr('Activar o desactivar Programar 2'))
     team_second_coder.add_argument('enabled', choices=('true', 'false'))
     usage_window_command = commands.add_parser('usage-window', help=tr('Elegir la ventana de medición del consumo'))
@@ -1433,6 +1435,10 @@ def _main(argv=None):
             team.set_specialty_prompts(config, args.enabled == 'true')
             save_config(config)
             message = tr('Prompts por especialidad guardados.')
+        elif args.command == 'team-tested':
+            team.set_tested_enabled(config, args.enabled == 'true')
+            save_config(config)
+            message = tr('Pruebas (tested) guardadas.')
         elif args.command == 'team-second-coder':
             team.set_second_coder(config, args.enabled == 'true')
             save_config(config)

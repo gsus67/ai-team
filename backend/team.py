@@ -299,6 +299,16 @@ def set_specialty_prompts(config, enabled):
     config['specialtyPrompts'] = enabled
 
 
+def tested_enabled(config):
+    return config.get('testedEnabled') is True
+
+
+def set_tested_enabled(config, enabled):
+    if type(enabled) is not bool:
+        raise TeamError(tr('La opción de pruebas (tested) debe ser booleana.'))
+    config['testedEnabled'] = enabled
+
+
 def second_coder(config) -> bool:
     return config.get('secondCoder') is True
 
@@ -358,7 +368,7 @@ def effective(config, selected, catalog, free_pi):
     if any(row['agent'] == 'codex' and row['effort'] == 'ultra' for row in roles.values()):
         warnings.append(tr('Ultra hace que Codex reparta el trabajo por su cuenta: rompe el reparto del equipo y gasta tokens por partida doble.'))
     return {'enabled': config.get('team', {}).get('enabled', False), 'githubFlow': github_flow(config),
-            'specialtyPrompts': specialty_prompts(config), 'secondCoder': second_coder(config), 'roles': roles, 'options': choices,
+            'specialtyPrompts': specialty_prompts(config), 'testedEnabled': tested_enabled(config), 'secondCoder': second_coder(config), 'roles': roles, 'options': choices,
             'warnings': warnings, 'independence': independence}
 
 

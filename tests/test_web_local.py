@@ -528,6 +528,8 @@ class ActionTests(WebCase):
             ('usage-window', ('days', 30)): ['usage-window', '30'],
             ('team-github', ('enabled', True)): ['team-github', 'true'],
             ('team-second-coder', ('enabled', False)): ['team-second-coder', 'false'],
+            ('team-specialty', ('enabled', True)): ['team-specialty', 'true'],
+            ('team-tested', ('enabled', False)): ['team-tested', 'false'],
             ('team-recommend',): ['team-recommend'],
             ('reconcile-selected',): ['reconcile-selected'],
             ('runtime-update', ('component', 'core')): ['runtime-update', 'core'],
@@ -1328,13 +1330,23 @@ class ProcessTests(unittest.TestCase):
         self.assertTrue(data['state']['team']['githubFlow'])
         done = subprocess.run([sys.executable, str(ROOT / 'backend/harness.py'), 'status'], capture_output=True, text=True, timeout=120, check=False)  # noqa: S603
         self.assertTrue(json.loads(done.stdout)['data']['team']['githubFlow'])
-        settings = json.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team/settings.json').read_text())
+        settings_path = Path(os.environ['XDG_CONFIG_HOME']) / 'omarchy-ai-team/settings.json'
+        settings = json.loads(settings_path.read_text())
         self.assertIs(settings['githubFlow'], True)  # lo mismo que lee el panel
         self.assertTrue(web_local.project(harness.panel_snapshot())['team']['githubFlow'])
         # y de vuelta: un cambio hecho por la CLI se ve en la web
         subprocess.run([sys.executable, str(ROOT / 'backend/harness.py'), 'team-github', 'false'], capture_output=True, text=True, timeout=120, check=True)  # noqa: S603
         server.snapshots.invalidate()
         self.assertFalse(self.http(info, 'GET', '/api/state', cookie=cookie)[1]['state']['team']['githubFlow'])
+        # los interruptores de especialidad y pruebas solo conmutan su clave; no lanzan agentes
+        for action, key in (('team-specialty', 'specialtyPrompts'), ('team-tested', 'testedEnabled')):
+            for value in (True, False):
+                response, data = self.http(info, 'POST', '/api/action', {'action': action, 'params': {'enabled': value}}, cookie=cookie, csrf=csrf)
+                self.assertEqual((response.status, data['ok']), (200, True), data)
+                self.assertIs(data['state']['team'][key], value)
+                self.assertIs(json.loads(settings_path.read_text())[key], value)
+        response, data = self.http(info, 'POST', '/api/action', {'action': 'team-tested', 'params': {'enabled': 'true'}}, cookie=cookie, csrf=csrf)
+        self.assertNotEqual(response.status, 200)
 
 
 class ServeSocketTests(unittest.TestCase):

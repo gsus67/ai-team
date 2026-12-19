@@ -149,6 +149,8 @@ def _actions():
         'usage-window': ({'days': lambda v: type(v) is int and v in usage_start.WINDOW_DAYS},
                          lambda p: ['usage-window', str(p['days'])]),
         'team-github': ({'enabled': _boolean}, lambda p: ['team-github', _flag(p['enabled'])]),
+        'team-specialty': ({'enabled': _boolean}, lambda p: ['team-specialty', _flag(p['enabled'])]),
+        'team-tested': ({'enabled': _boolean}, lambda p: ['team-tested', _flag(p['enabled'])]),
         'team-second-coder': ({'enabled': _boolean}, lambda p: ['team-second-coder', _flag(p['enabled'])]),
         'team-recommend': ({}, lambda p: ['team-recommend']),
         'reconcile-selected': ({}, lambda p: ['reconcile-selected']),
@@ -231,7 +233,7 @@ def project(snapshot, sessions=None):
                        for row in snapshot.get('components', [])],
         'goals': [_pick(row, ('id', 'name', 'enabled', 'state', 'line')) for row in snapshot.get('goals', [])],
         'launcher': _pick(snapshot.get('launcher', {}), ('defaultAgent', 'defaultAgentName', 'canLaunch', 'detail')),
-        'team': {**_pick(team, ('enabled', 'githubFlow', 'secondCoder', 'warnings', 'usageGuard')),
+        'team': {**_pick(team, ('enabled', 'githubFlow', 'specialtyPrompts', 'testedEnabled', 'secondCoder', 'warnings', 'usageGuard')),
                  'roles': {name: _pick(role, ('agent', 'model', 'effort')) for name, role in team.get('roles', {}).items()
                            if isinstance(role, dict)}},
         'memory': {**_pick(memory, ('integration', 'engine', 'backupSettings', 'backupState', 'timer')),

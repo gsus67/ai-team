@@ -334,6 +334,34 @@ ColumnLayout {
     spacing: root.metrics.xxs
     Text {
       Layout.fillWidth: true
+      text: root.tr("Pruebas (tested)")
+      textFormat: Text.PlainText
+      color: Commons.Color.foreground
+      font.family: root.fonts.family
+      font.pixelSize: root.fonts.body
+      elide: Text.ElideRight
+    }
+    Ui.ToggleSwitch {
+      objectName: "team-tested-switch"
+      checked: root.info.testedEnabled === true
+      enabled: !root.busy
+      onToggled: root.commandRequested(["team-tested", String(!checked)])
+    }
+  }
+  Text {
+    Layout.fillWidth: true
+    text: root.tr("Rol opcional de pruebas de producto: usa Haiku, solo con Claude y con la política de contexto activa. Si bwrap está instalado, los comandos de prueba se aíslan sin red. Solo conmuta la opción; no lanza agentes.")
+    textFormat: Text.PlainText
+    color: Commons.Color.muted
+    font.family: root.fonts.family
+    font.pixelSize: root.fonts.caption
+    wrapMode: Text.WordWrap
+  }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: root.metrics.xxs
+    Text {
+      Layout.fillWidth: true
       text: root.tr("Programar 2")
       textFormat: Text.PlainText
       color: Commons.Color.foreground
