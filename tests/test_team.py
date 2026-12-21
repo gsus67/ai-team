@@ -212,8 +212,8 @@ class TeamTests(unittest.TestCase):
         options = team.effective({}, {'claude'}, CAT, [])['options']
         by_model = {row['model']: row for row in options}
         self.assertEqual({m: by_model[m]['display'] for m in team.CLAUDE_MODELS},
-                         dict(fable='Fable 5.1', opus='Opus 5.5', sonnet='Sonnet 5.5', haiku='Haiku 5.5'))
-        self.assertEqual(by_model['sonnet']['label'], 'Claude · Sonnet 5.5')
+                         dict(fable='Fable 5.2', opus='Opus 5.6', sonnet='Sonnet 5.6', haiku='Haiku 5.5'))
+        self.assertEqual(by_model['sonnet']['label'], 'Claude · Sonnet 5.6')
 
     def test_sonnet_and_haiku_follow_the_cli_effort_levels(self):
         # The local CLI accepts these five values and advertises no per-model restriction.

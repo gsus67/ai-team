@@ -15,7 +15,7 @@ LABELS = dict(zip(ROLES, (tr('Planificar'), tr('Programar'), tr('Revisar'), tr('
 LABELS[SECOND_CODER] = tr('Programar 2')
 CLAUDE_MODELS = ('fable', 'opus', 'sonnet', 'haiku')
 # Aliases stay the stored/CLI value; versions only decorate the UI (ids: claude-<alias>-<major>-<minor>).
-CLAUDE_VERSIONS = {'fable': '5.1', 'opus': '5.5', 'sonnet': '5.5', 'haiku': '5.5'}
+CLAUDE_VERSIONS = {'fable': '5.2', 'opus': '5.6', 'sonnet': '5.6', 'haiku': '5.5'}
 CODEX_DEFAULTS = ('gpt-6.1-sol', 'gpt-6-luna', 'gpt-6-astra')
 AGENT_NAMES = {'claude': 'Claude', 'codex': 'Codex', 'pi': 'Pi', 'muse': 'Muse', 'antigravity': 'Antigravity'}
 # `claude --help` advertises these values for --effort and no per-model matrix.
