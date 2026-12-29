@@ -1314,6 +1314,10 @@ class ProcessTests(unittest.TestCase):
 
     def test_a_web_change_is_seen_by_the_cli_and_the_panel_snapshot(self):
         import harness
+        # A swayshellctl on PATH would make the CLI `status` below start the real usage writer unit.
+        path = patch.dict(os.environ, {'PATH': '/usr/bin'})
+        path.start()
+        self.addCleanup(path.stop)
         state = web_local.WebState(CODE)
         listener = web_local.make_listener()
         server = web_local.Server(listener, state, lock_path=self.root / 'action.lock',

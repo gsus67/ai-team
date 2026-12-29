@@ -114,8 +114,10 @@ class AfterUpdateTests(unittest.TestCase):
 
     def test_status_snapshot_reports_host_and_keeps_omarchy_version(self):
         cli = self.swayshell_cli()
-        with patch.object(harness.shutil, 'which', return_value=None):
+        with patch.object(harness.shutil, 'which', return_value=None), \
+             patch.object(harness, 'refresh_native_usage') as refresh:  # never a real unit from a test
             code, reply = self.command('status')
+        refresh.assert_called_once_with()
         self.assertEqual(code, 0)
         host = dict(reply['data']['host'])
         self.assertFalse(host.pop('wsl')['verified'])

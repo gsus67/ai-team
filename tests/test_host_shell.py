@@ -128,19 +128,20 @@ class HostShellTests(unittest.TestCase):
         command = terminal_command(self.omarchy, ['x'], environ={'WSL_DISTRO_NAME': 'Ubuntu'}, which=self.WINDOWS.get)
         self.assertEqual(command, ['/x/omarchy', 'launch', 'terminal', 'x'])
 
-    def test_terminal_cwd_tool_is_only_available_on_omarchy(self):
+    def test_terminal_cwd_tool_depends_on_the_host(self):
         tools = {'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}
         self.assertEqual(terminal_cwd_tool(self.omarchy, tools.get), '/x/omarchy-cmd-terminal-cwd')
-        self.assertIsNone(terminal_cwd_tool(self.swayshell, tools.get))
+        self.assertTrue(terminal_cwd_tool(self.swayshell, tools.get).endswith('/backend/sway_cwd.py'))
         self.assertIsNone(terminal_cwd_tool(Host('none', None), tools.get))
 
-    def test_usage_collector_only_on_omarchy(self):
+    def test_usage_collector_depends_on_the_host(self):
         tool = self.home / 'omarchy/bin/omarchy-agent-usage-claude'
         tool.parent.mkdir(parents=True)
         tool.touch()
         environ = {**self.environ, 'OMARCHY_PATH': str(tool.parent.parent)}
         self.assertEqual(usage_collector(self.omarchy, 'claude', environ, {}.get), str(tool))
-        self.assertIsNone(usage_collector(self.swayshell, 'claude', environ, {}.get))
+        self.assertTrue(usage_collector(self.swayshell, 'claude', environ, {}.get).endswith('/backend/usage_collector_claude.py'))
+        self.assertIsNone(usage_collector(Host('none', None), 'claude', environ, {}.get))
 
     def test_prepare_environment_appends_local_bin_once_on_swayshell(self):
         environ = {'PATH': '/usr/bin'}

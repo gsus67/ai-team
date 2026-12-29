@@ -6,6 +6,8 @@ cerrada acción → argv. Solo 127.0.0.1, apagado por defecto, sin servicio resi
 el proceso se cierra tras 30 min sin uso o al parar. Sin frameworks, CDN ni telemetría.
 """
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import i18n
 from i18n import tr
 import wsl_host
@@ -25,7 +27,6 @@ import secrets
 import signal
 import socket
 import subprocess
-import sys
 import threading
 import time
 
