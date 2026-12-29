@@ -23,7 +23,6 @@ class MissingCollectorTests(unittest.TestCase):
     def test_read_limits_without_collector_is_unknown(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / 'swayshellctl').touch(mode=0o700)
             (root / 'omarchy-agent-usage-claude').touch(mode=0o700)
             environment = {'HOME': temporary, 'PATH': temporary, 'XDG_STATE_HOME': str(root / 'state')}
             completed = subprocess.CompletedProcess([], 0, '{"limits":[{"label":"Session","percent":0.5}]}', '')

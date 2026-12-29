@@ -139,7 +139,9 @@ def terminal_cwd():
     tool = terminal_cwd_tool(detect(which=shutil.which), which=shutil.which)
     if tool:
         try:
-            answer = subprocess.run([tool], capture_output=True, text=True, timeout=3, check=False)
+            # A module installed by Swayshell has no executable bits: Python files run through Python.
+            command = [sys.executable, tool] if tool.endswith('.py') else [tool]
+            answer = subprocess.run(command, capture_output=True, text=True, timeout=3, check=False)
             path = Path(answer.stdout.strip())
             if answer.returncode == 0 and answer.stdout.strip() and path.is_dir():
                 return path
@@ -155,6 +157,8 @@ def launch(binary, agent, home, *, arguments=(), config=None, role='jefe', conte
     wsl = host.name == 'none' and wsl_host.detect(which=shutil.which)['wsl']
     if wsl and cwd is None and re.match(r'/mnt/[a-z](/|$)', os.getcwd()):
         cwd = Path.home()  # Windows drives are slow and lack Linux permissions.
+    if host.name == 'swayshell' and cwd is None:
+        cwd = terminal_cwd()  # the backend runs in its own unit: ask Sway where the user is
     policy_args, policy_env = invocation(agent, config=config, role=role, context_override=context_override, cwd=cwd)
     # uwsm may rebuild the environment. Pass the selected profile inside the
     # terminal command.

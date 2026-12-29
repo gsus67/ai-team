@@ -225,11 +225,15 @@ def codex_skills(binary):
         return codex_request(binary, "skills/list", {"cwds": [directory], "forceReload": True})
 
 
-def codex_request(binary, method, params):
-    """Use Codex's own config writer / skill discovery, without starting a thread."""
+def codex_request(binary, method, params, *, env=None, timeout=None):
+    """Use Codex's own config writer / skill discovery, without starting a thread.
+
+    ``timeout`` bounds the whole exchange, for callers that cannot wait the usual 20 s per request.
+    """
+    end = None if timeout is None else time.monotonic() + timeout
     directory = tempfile.TemporaryDirectory(prefix="ai-team-native-")
     process = subprocess.Popen([binary, "app-server", "--stdio"], cwd=directory.name, stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
     selector = selectors.DefaultSelector()
     selector.register(process.stdout, selectors.EVENT_READ)
     buffer = b""
@@ -238,7 +242,7 @@ def codex_request(binary, method, params):
         nonlocal buffer
         process.stdin.write((json.dumps({"id": identifier, "method": name, "params": parameters}) + "\n").encode())
         process.stdin.flush()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 20 if end is None else end
         while time.monotonic() < deadline:
             while b"\n" in buffer:
                 line, buffer = buffer.split(b"\n", 1)
@@ -247,7 +251,7 @@ def codex_request(binary, method, params):
                     if "error" in reply:
                         raise PluginError(tr('Codex no pudo completar {name}; no se simulará el resultado.', name=name))
                     return reply["result"]
-            if selector.select(0.5):
+            if selector.select(min(0.5, max(0, deadline - time.monotonic()))):
                 chunk = os.read(process.stdout.fileno(), 65536)
                 if not chunk:
                     raise PluginError(tr('El servicio local de Codex terminó antes de responder.'))
@@ -266,7 +270,7 @@ def codex_request(binary, method, params):
         process.stdin.close()
         process.terminate()
         try:
-            process.wait(timeout=5)
+            process.wait(timeout=5 if end is None else 1)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()

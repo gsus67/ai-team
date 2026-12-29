@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """One-shot native continuation: verify quota before starting any model."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -8,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import time
 import uuid
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Preview the actual plugin with installed Omarchy components, outside the desktop shell."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 

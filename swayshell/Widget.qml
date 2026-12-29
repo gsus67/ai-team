@@ -8,19 +8,25 @@ BarModule {
   icon: "󰀎"
   tooltip: AiTeamBackend.tr("AI Team")
   hasPanel: true
+  onTogglePanel: AiTeamBackend.opener = root
+
+  function launchDefault(): void {
+    AiTeamBackend.opener = root
+    AiTeamBackend.run(["launch-default"])
+  }
 
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.RightButton
     cursorShape: Qt.PointingHandCursor
-    onClicked: AiTeamBackend.run(["launch-default"])
+    onClicked: root.launchDefault()
   }
 
   Connections {
     target: AiTeamBackend
 
     function onOpenRequested() {
-      root.togglePanel()
+      if (AiTeamBackend.opener === root) root.togglePanel()
     }
   }
 }

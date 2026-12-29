@@ -160,6 +160,9 @@ class SwayshellModuleTests(unittest.TestCase):
         self.assertEqual(manifest['panel'], 'SwayPanel.qml')
         self.assertIs(manifest['network'], True)
         self.assertIs(manifest['defaultEnabled'], False)
+        self.assertEqual(manifest['packages']['required'], ['python3', 'foot'])
+        # What SwayShell shows before trusting: it writes settings, runs CLIs and uses their logins and the keyring.
+        self.assertEqual(manifest['permissions'], ['files', 'process', 'network', 'credentials', 'auth'])
 
     def test_backend_runner_uses_systemd_run_with_locale_and_expand_off(self):
         text = (ROOT / 'swayshell/state/AiTeamBackend.qml').read_text(encoding='utf-8')
