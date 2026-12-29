@@ -95,6 +95,9 @@ class UsageTests(unittest.TestCase):
                                           'XDG_CACHE_HOME': str(self.root / 'base-cache')})
         patcher.start(); self.addCleanup(patcher.stop)
         (self.root / 'home').mkdir()
+        # These tests are about the Omarchy collectors: a swayshellctl on PATH must not make them ask the real CLIs.
+        host = patch.object(ai_team_usage, 'native_host', return_value=False)
+        host.start(); self.addCleanup(host.stop)
 
     def test_claude_2_uses_its_own_directory_and_cache_without_pi_or_opencode(self):
         (self.root / 'home/.claude-2').mkdir()

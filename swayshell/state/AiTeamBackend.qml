@@ -12,7 +12,11 @@ Item {
   property string error: ""
   property string message: ""
   property var operation: ({})
-  property bool panelOpen: false
+  property int openPanels: 0
+  readonly property bool panelOpen: openPanels > 0
+  // Every monitor has its own widget: only the one used last answers openRequested().
+  property Item opener: null
+  property string keptError: "" // a failed launch, to show in the panel it opens
   property bool launchRequested: false
   property bool reconnectAttempted: false
   property bool reconnectPending: false
@@ -31,13 +35,16 @@ Item {
   Component.onCompleted: startupTimer.restart()
 
   function panelOpened(): void {
-    root.panelOpen = true
+    // Counted: moving to another monitor may create the new panel before the old one is destroyed.
+    root.openPanels += 1
     root.reconcileAttempted = false
+    const failure = root.keptError
     root.run(["status"])
+    if (failure !== "") root.error = failure
   }
 
   function panelClosed(): void {
-    root.panelOpen = false
+    root.openPanels = Math.max(0, root.openPanels - 1)
   }
 
   function run(args): bool {
@@ -52,6 +59,7 @@ Item {
     }
     messageTimer.restart()
     root.error = ""
+    root.keptError = ""
     root.message = ""
     root.operation = ({})
     if (args[0] === "agent-update" || args[0] === "runtime-update")
@@ -100,7 +108,11 @@ Item {
         } else {
           root.error = result.error || root.tr("No se pudo completar la operación.")
           root.message = result.message || ""
-          if (root.launchRequested) root.openRequested()
+          // openRequested() toggles: an open panel already shows the failure.
+          if (root.launchRequested && !root.panelOpen) {
+            root.keptError = root.error
+            root.openRequested()
+          }
         }
         if (root.message !== "") messageTimer.restart()
       } catch (parseError) {

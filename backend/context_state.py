@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Per-invocation ECC adapter. No vault parsing, transcripts or semantic summarizer."""
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 import hashlib
 import json
@@ -9,7 +11,6 @@ import re
 import shlex
 import stat
 import subprocess
-import sys
 import time
 from datetime import datetime
 import uuid

@@ -6,6 +6,8 @@ focus, a temporary HOME/XDG and synthetic data. Test commands (server and client
 bwrap sandbox without network when bwrap exists; otherwise the report says «cooperativo»: only instructed.
 """
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 import json
 import os
@@ -14,7 +16,6 @@ import shlex
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time

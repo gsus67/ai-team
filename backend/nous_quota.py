@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """One local request deadline shared by managed Pi sessions; no proxy or payload."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import i18n
 from i18n import tr
 
@@ -10,7 +12,6 @@ import json
 import math
 import os
 from pathlib import Path
-import sys
 import time
 
 import memory_archive

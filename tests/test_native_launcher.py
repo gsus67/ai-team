@@ -144,8 +144,8 @@ class NativeLauncherTests(unittest.TestCase):
             self.assertIn(expected, str(error.exception))
             popen.assert_not_called()
 
-    def test_terminal_cwd_uses_backend_cwd_outside_omarchy(self):
-        bins = {'swayshellctl': '/x/swayshellctl', 'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}
+    def test_terminal_cwd_uses_backend_cwd_without_a_host(self):
+        bins = {'omarchy-cmd-terminal-cwd': '/x/omarchy-cmd-terminal-cwd'}
         answer = subprocess.CompletedProcess([], 0, str(self.root), '')
         with patch.dict(os.environ, {'HOME': str(self.root), 'XDG_CONFIG_HOME': str(self.root / 'config')},
                         clear=True), \

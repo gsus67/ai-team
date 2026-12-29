@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Read Codex or Antigravity quota without starting a model."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import context_run
