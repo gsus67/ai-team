@@ -50,17 +50,12 @@ def read_limits(agent, codex_home, claude_dir=''):
     else:
         suffix = '-codex-' + hashlib.sha256(os.fsencode(codex_home)).hexdigest()[:12]
     cache = root / f'usage-guard{suffix}.json'
-    try:
-        age = time.time() - cache.stat().st_mtime
-        cached = json.loads(cache.read_text())
-    except (OSError, ValueError):
-        pass
-    else:
-        if cached is None:  # the last reading failed
-            if age < FAILURE_SECONDS:
-                raise ValueError
-        elif age < CACHE_SECONDS:
-            return cached
+    age, cached = load_cache(cache)
+    if cached is None:
+        if age < FAILURE_SECONDS:  # the last reading failed
+            raise ValueError
+    elif age < CACHE_SECONDS:
+        return cached
     tool = usage_collector(detect(), agent)
     if tool is None:
         return []
@@ -81,11 +76,22 @@ def read_limits(agent, codex_home, claude_dir=''):
         result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True, env=environment)
         limits = json.loads(result.stdout)['limits']
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        age, cached = load_cache(cache)
+        if cached is not None and age < CACHE_SECONDS:
+            return cached  # another session read it meanwhile: its figures stand
         with contextlib.suppress(OSError):
             save_cache(cache, None)
         raise
     save_cache(cache, limits)
     return limits
+
+
+def load_cache(cache):
+    """(age in seconds, limits or None after a failure); without a readable cache the age is infinite."""
+    try:
+        return time.time() - cache.stat().st_mtime, json.loads(cache.read_text())
+    except (OSError, ValueError):
+        return float('inf'), None
 
 
 def save_cache(cache, value):

@@ -96,12 +96,15 @@ def write_native_limits(accounts):
     if not accounts:
         return []
     native, failed = backend('usage_native'), []
+    native.use_panel_path()  # before the threads: it changes this process's PATH
     with ThreadPoolExecutor(len(accounts)) as pool:
         pending = {pool.submit(native.record, account): account for account in accounts}
         for future in as_completed(pending):
             account = pending[future]
             try:
                 write(account, future.result(), state_dir())
+            except native.CliMissing:
+                pass  # the CLI was moved or uninstalled: the last figures stay
             except Exception as error:  # one broken account must not hide the other
                 print('ai-team-usage: ' + account + ' failed: ' + type(error).__name__, file=sys.stderr)
                 failed.append(account)
