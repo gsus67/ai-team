@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -27,6 +28,26 @@ MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 
 LINE = re.compile(r'^Current (session|week)(?: \(([^)]{1,30})\))?: ([0-9]{1,3}(?:\.[0-9]+)?)% used(.*)$')
 RESET = re.compile(r'resets (?:([A-Z][a-z]{2}) ([0-9]{1,2})(?:, ([0-9]{4}))?(?:,| at) )?'
                    r'([0-9]{1,2})(?::([0-9]{2}))?(am|pm) \(([A-Za-z0-9_+/-]{1,64})\)')
+
+
+class CliMissing(Exception):
+    """The profile is there but its CLI was not found: nothing to report, and no reason to forget what was known."""
+
+
+def find_binary(cli):
+    """The CLI the panel would launch: the one on PATH or the version mise manages, never a shim or lazy wrapper."""
+    import native_tools
+    found = shutil.which(cli)
+    if found and not native_tools.is_launcher(Path(found)):
+        return str(Path(found).resolve())  # what detect_tool answers, without asking mise
+    tool = native_tools.detect_tool(cli, native_tools.mise_inventory()[0])
+    return tool['binary'] if tool['installation'] == 'installed' else None
+
+
+def use_panel_path():
+    """Look for CLIs, and for mise, where the panel's backend does. Changes this process's PATH."""
+    from host_shell import Host, prepare_environment
+    prepare_environment(Host('swayshell', None), os.environ, Path.home())
 
 
 def reset_time(text, now):
@@ -80,8 +101,9 @@ def codex_limits(response):
 
 def _ask_claude(binary, environment, timeout):
     with tempfile.TemporaryDirectory(prefix='ai-team-usage-') as folder:
+        # Strict with no --mcp-config: none of the user's MCP servers is started just to read the quota.
         done = subprocess.run([binary, '-p', '/usage', '--output-format', 'json', '--no-session-persistence',  # noqa: S603
-                               '--settings', '{"disableAllHooks":true}'], cwd=folder, env=environment,
+                               '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'], cwd=folder, env=environment,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=True)
     reply = json.loads(done.stdout)
     # Only the local command counts: anything else would be a model answer that could invent figures.
@@ -98,16 +120,20 @@ def _ask_codex(binary, home, timeout):
 
 
 def record(account, home=None, timeout=TIMEOUT):
-    """Usage record of one account, or None when its CLI or profile is absent.
+    """Usage record of one account, or None when its profile is absent.
 
-    Errors raise, and so does an answer without any limit: the caller keeps what it had before.
+    A missing CLI, any error and an answer without limits raise: the caller keeps what it had before.
+    ``timeout`` covers finding the CLI and asking it.
     """
     cli, folder, variable = ACCOUNTS[account]
     home = Path(home) if home else Path.home() / folder
-    search = os.pathsep.join([os.environ.get('PATH') or os.defpath, str(Path.home() / '.local/bin')])
-    binary = shutil.which(cli, path=search)
-    if not binary or not home.is_dir():
+    if not home.is_dir():
         return None
+    started = time.monotonic()
+    binary = find_binary(cli)
+    if not binary:
+        raise CliMissing
+    timeout = max(0.5, timeout - (time.monotonic() - started))
     if cli == 'claude':
         environment = {**os.environ}
         environment.pop(variable, None)
@@ -125,8 +151,11 @@ def record(account, home=None, timeout=TIMEOUT):
 def main(cli):
     """Same contract as the Omarchy collector with ``--limits-only``: one JSON object on stdout."""
     home = os.environ.get(ACCOUNTS[cli][2]) or None
+    use_panel_path()
     try:
         found = record(cli, home, timeout=COLLECTOR_TIMEOUT)
+    except CliMissing:
+        found = None
     except Exception as error:  # noqa: BLE001 - any failure is an unknown quota for the caller
         print('ai-team-usage: ' + cli + ' failed: ' + type(error).__name__, file=sys.stderr)
         return 1

@@ -29,14 +29,24 @@ Item {
   property bool exists: true
   property bool busy: false
   signal finished(int code, string data)
-  function run(args): bool { return true }
+  function run(args): bool {
+    RunLog.calls.push({ runner: this, args: args })
+    return true
+  }
+}
+''',
+    'RunLog.qml': '''pragma Singleton
+import QtQuick
+
+QtObject {
+  property var calls: []
 }
 ''',
 }
 
 
 class SwayshellWidgetTests(unittest.TestCase):
-    def test_a_failed_launch_opens_one_panel_and_never_closes_it(self):
+    def test_failed_launches_and_the_delayed_usage_status(self):
         quickshell = shutil.which('quickshell')
         if not quickshell:
             self.skipTest('Requires Quickshell')

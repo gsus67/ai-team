@@ -91,6 +91,7 @@ def refresh_usage_window():
 
 
 USAGE_REFRESH_SECONDS = 120
+USAGE_REFRESH_WAIT = 30  # seconds a started writer may still be asking the CLIs
 USAGE_REFRESH_UNIT = 'ai-team-usage-refresh'
 USAGE_REFRESH_ENVIRONMENT = ('HOME', 'PATH', 'LANG', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME')
 
@@ -100,14 +101,16 @@ def refresh_native_usage():
 
     It runs in its own transient unit and nothing waits for it: this status answers with what is already
     written and a later one reads the new figures. The fixed unit name keeps a second writer out.
+    Returns True while a writer may still be at work, so that the panel asks once more.
     """
     if detect(which=shutil.which).name != 'swayshell':
-        return
+        return False
     state = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'omarchy-ai-team'
     marker = state / 'usage-refresh'
     try:
-        if time.time() - marker.stat().st_mtime < USAGE_REFRESH_SECONDS:
-            return
+        age = time.time() - marker.stat().st_mtime
+        if age < USAGE_REFRESH_SECONDS:
+            return age < USAGE_REFRESH_WAIT
     except OSError:
         pass
     command = ['/usr/bin/systemd-run', '--user', '--collect', '--quiet', '--unit=' + USAGE_REFRESH_UNIT,
@@ -119,7 +122,8 @@ def refresh_native_usage():
         marker.touch(mode=0o600)
         subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=5, check=False)  # noqa: S603
     except (OSError, subprocess.SubprocessError):
-        pass  # the panel keeps the previous figures
+        return False  # the panel keeps the previous figures
+    return True
 
 
 def config_path():
@@ -1279,8 +1283,9 @@ def _main(argv=None):
             command_lock.enter_context(config_lock(owner=args.command))  # one read-modify-write of settings.json at a time
         config = load_config()
         message = ""
+        refreshing = False
         if args.command == 'status':  # it holds no lock (NO_CONFIG_WRITE)
-            refresh_native_usage()
+            refreshing = refresh_native_usage()
         if args.command == 'set-language':
             config['language'] = args.language
             save_config(config)
@@ -1669,7 +1674,10 @@ def _main(argv=None):
             key = args.command.removesuffix("-all")
             manage_component(config, key, args.action)
             message = tr('Aplicado. Abre sesiones nuevas para usarlo.')
-        print(json.dumps(i18n.localize({"ok": True, "data": panel_snapshot(config), "message": message, "operation": operation}, i18n.resolve(config.get("language", "system"))), ensure_ascii=False))
+        reply = {"ok": True, "data": panel_snapshot(config), "message": message, "operation": operation}
+        if refreshing:
+            reply['usageRefreshing'] = True
+        print(json.dumps(i18n.localize(reply, i18n.resolve(config.get("language", "system"))), ensure_ascii=False))
         return 0
     except (KeyError, TypeError, AttributeError):
         return failure(tr('La respuesta o configuración del gestor nativo no es compatible. No se marcará la conexión como comprobada.'), operation)

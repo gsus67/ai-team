@@ -86,8 +86,44 @@ class NoLimitsTests(Isolated):
             self.assertEqual(usage_native.main('claude'), 1)
         self.assertEqual(output.getvalue(), '')
 
-    def test_missing_cli_is_no_record_rather_than_an_error(self):
-        self.assertIsNone(usage_native.record('claude'))
+
+class FindCliTests(Isolated):
+    ANSWER = ('import json, pathlib, sys\n'
+              'pathlib.Path(__file__).with_suffix(".argv").write_text(json.dumps(sys.argv[1:]))\n'
+              'print(json.dumps({"local_command": "usage", "num_turns": 0, "result": "Current session: 3% used"}))')
+
+    def test_claude_starts_without_the_users_mcp_servers(self):
+        self.cli('claude', self.ANSWER)
+        usage_native.record('claude')
+        arguments = json.loads((self.root / 'bin/claude.argv').read_text())
+        self.assertEqual(arguments[:2], ['-p', '/usage'])
+        self.assertIn('--strict-mcp-config', arguments)
+        self.assertNotIn('--mcp-config', arguments)
+
+    def test_a_cli_that_only_mise_knows_is_found_as_the_panel_finds_it(self):
+        install = self.root / 'installs/claude/1.0'
+        (install / 'bin').mkdir(parents=True)
+        tool = install / 'bin/claude'
+        tool.write_text('#!/usr/bin/python3\n' + self.ANSWER)
+        tool.chmod(0o755)
+        rows = {'claude': [{'installed': True, 'active': True, 'version': '1.0', 'install_path': str(install)}]}
+        self.cli('mise', f'print({json.dumps(json.dumps(rows))})')
+        shims = self.root / 'mise/shims'
+        shims.mkdir(parents=True)
+        (shims / 'claude').write_text('#!/bin/sh\nexit 1\n')
+        (shims / 'claude').chmod(0o755)
+        os.environ['PATH'] = f'{shims}{os.pathsep}{self.root}/bin'  # the shim comes first and is not run
+        self.assertEqual(usage_native.find_binary('claude'), str(tool))
+        self.assertEqual(usage_native.record('claude')['limits'][0]['percent'], 0.03)
+
+    def test_a_missing_cli_is_not_a_missing_profile(self):
+        with self.assertRaises(usage_native.CliMissing):
+            usage_native.record('claude')
+        self.assertIsNone(usage_native.record('codex-2'))  # no profile folder: there is no account
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(usage_native.main('claude'), 0)
+        self.assertEqual(json.loads(output.getvalue()), {'limits': []})
 
 
 class NativeWriterTests(Isolated):
@@ -138,6 +174,14 @@ class NativeWriterTests(Isolated):
             self.assertEqual(self.run_writer(record), 1)
         self.assertEqual((self.saved('claude')['limits'], self.saved('codex')['limits']), (['old'], ['new']))
         breakdowns.assert_called_once()
+
+    def test_a_missing_cli_keeps_the_record_and_a_missing_profile_removes_it(self):
+        self.select('claude', 'codex-2')
+        for account in ('claude', 'codex-2'):
+            ai_team_usage.write(account, {'id': account, 'limits': ['old']}, ai_team_usage.state_dir())
+        self.assertEqual(ai_team_usage.main([]), 0)
+        self.assertEqual(self.saved('claude')['limits'], ['old'])
+        self.assertFalse((ai_team_usage.state_dir() / 'codex-2.json').exists())
 
     def test_a_hung_cli_is_abandoned_and_the_breakdowns_are_still_written(self):
         self.select('claude')
@@ -208,12 +252,26 @@ class GuardTests(Isolated):
         self.assertEqual(len(calls), 2)
 
 
+class GuardRaceTests(Isolated):
+    def test_a_failed_reading_keeps_the_figures_another_session_just_saved(self):
+        cache = self.root / 'state/omarchy-ai-team/usage-guard.json'
+        fresh = [{'label': 'Session (5h)', 'percent': 0.5}]
+
+        def run(command, **kwargs):
+            usage_guard.save_cache(cache, fresh)  # the other session, while this one waits for the CLI
+            raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+        with patch.object(usage_guard, 'detect', return_value=SWAYSHELL), \
+             patch.object(usage_guard.subprocess, 'run', run):
+            self.assertEqual(usage_guard.read_limits('claude', ''), fresh)
+        self.assertEqual(json.loads(cache.read_text()), fresh)
+
+
 class RefreshTests(Isolated):
     def refresh(self, host=SWAYSHELL):
         done = subprocess.CompletedProcess([], 0, '', '')
         with patch.object(harness, 'detect', return_value=host), \
              patch.object(harness.subprocess, 'run', return_value=done) as run:
-            harness.refresh_native_usage()
+            self.at_work = harness.refresh_native_usage()
         return run
 
     def test_the_writer_starts_in_its_own_unit_and_nothing_waits_for_it(self):
@@ -234,10 +292,32 @@ class RefreshTests(Isolated):
         self.assertEqual(self.refresh(host_shell.Host('omarchy', '/x/omarchy')).call_count, 0)
         self.assertEqual(self.refresh().call_count, 1)
 
+    def test_it_says_while_the_writer_may_still_be_at_work(self):
+        self.refresh()
+        self.assertIs(self.at_work, True)
+        self.refresh()
+        self.assertIs(self.at_work, True)  # started a moment ago
+        marker = self.root / 'state/omarchy-ai-team/usage-refresh'
+        past = time.time() - harness.USAGE_REFRESH_WAIT - 1
+        os.utime(marker, (past, past))
+        self.refresh()
+        self.assertIs(self.at_work, False)
+        self.refresh(host_shell.Host('none', None))
+        self.assertIs(self.at_work, False)
+
+    def test_the_status_reply_carries_the_flag(self):
+        for at_work in (True, False):
+            output = io.StringIO()
+            with patch.object(harness, 'refresh_native_usage', return_value=at_work), \
+                 patch.object(harness, 'panel_snapshot', return_value={}), \
+                 patch.object(harness, 'prepare_environment'), contextlib.redirect_stdout(output):
+                harness.main(['status'])
+            self.assertIs(json.loads(output.getvalue()).get('usageRefreshing', False), at_work)
+
     def run_command(self, *arguments):
         held = []
         with patch.object(harness, 'refresh_native_usage',
-                          side_effect=lambda: held.append(getattr(harness._config_lock_state, 'depth', 0))), \
+                          side_effect=lambda: bool(held.append(getattr(harness._config_lock_state, 'depth', 0)))), \
              patch.object(harness, 'panel_snapshot', return_value={}), \
              patch.object(harness, 'prepare_environment'), \
              contextlib.redirect_stdout(io.StringIO()):

@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs.core
 import "Module" as Module
 import "Module/state"
 
@@ -20,6 +21,95 @@ Window {
 
   function fail(): void {
     AiTeamBackend.handleFinished(1, JSON.stringify({ ok: false, error: "launch failed" }))
+  }
+
+  function lastCall(): var {
+    return RunLog.calls[RunLog.calls.length - 1]
+  }
+
+  function reply(n, extra): string {
+    return JSON.stringify(Object.assign({ ok: true, data: { n: n } }, extra || {}))
+  }
+
+  // Opens the panel and answers its status saying a usage writer is at work.
+  function openWhileRefreshing(): var {
+    AiTeamBackend.panelOpened()
+    const asked = shell.lastCall()
+    AiTeamBackend.handleFinished(0, shell.reply(1, { usageRefreshing: true }))
+    return asked
+  }
+
+  function finish(): void {
+    console.warn(shell.problems.length ? shell.problems.join("; ") : "WIDGET_PASS")
+    Qt.quit()
+  }
+
+  property var mainRunner: null
+  property var follower: null
+  property int asked: 0
+
+  // The follow-up is delayed: each step waits for its timer.
+  Timer {
+    id: followed
+    interval: 200
+    onTriggered: {
+      try {
+        const call = shell.lastCall()
+        shell.follower = call.runner
+        shell.expect("asked again once", RunLog.calls.length, shell.asked + 1)
+        shell.expect("for a status", call.args[call.args.length - 1], "status")
+        shell.expect("by another runner", call.runner === shell.mainRunner, false)
+
+        AiTeamBackend.error = "kept"
+        AiTeamBackend.operation = { restorePreview: 1 }
+        shell.follower.finished(0, shell.reply(2, { usageRefreshing: true }))
+        shell.expect("new figures", AiTeamBackend.snapshot.n, 2)
+        shell.expect("the error stays", AiTeamBackend.error, "kept")
+        shell.expect("so does the preview", AiTeamBackend.operation, { restorePreview: 1 })
+        shell.asked = RunLog.calls.length
+        again.start()
+      } catch (error) {
+        shell.problems.push(error + " " + error.stack)
+        shell.finish()
+      }
+    }
+  }
+
+  Timer {
+    id: again
+    interval: 200
+    onTriggered: {
+      shell.expect("a follow-up does not follow itself", RunLog.calls.length, shell.asked)
+      shell.openWhileRefreshing()
+      shell.asked = RunLog.calls.length
+      stale.start()
+    }
+  }
+
+  Timer {
+    id: stale
+    interval: 200
+    onTriggered: {
+      shell.expect("asked again", RunLog.calls.length, shell.asked + 1)
+      AiTeamBackend.run(["set-language", "es"])
+      AiTeamBackend.handleFinished(0, shell.reply(3))
+      shell.follower.finished(0, shell.reply(4))
+      shell.expect("an answer older than the last command is dropped", AiTeamBackend.snapshot.n, 3)
+
+      shell.openWhileRefreshing()
+      while (AiTeamBackend.panelOpen) AiTeamBackend.panelClosed()
+      shell.asked = RunLog.calls.length
+      closed.start()
+    }
+  }
+
+  Timer {
+    id: closed
+    interval: 200
+    onTriggered: {
+      shell.expect("a closed panel is not followed up", RunLog.calls.length, shell.asked)
+      shell.finish()
+    }
   }
 
   Module.Widget {
@@ -60,11 +150,26 @@ Window {
 
         AiTeamBackend.panelOpened()
         shell.expect("an old failure does not come back", AiTeamBackend.error, "")
+        AiTeamBackend.panelClosed()
+
+        // A launch with no answer at all: killed by the deadline, silent, or not JSON.
+        for (const [code, data] of [[-1, ""], [0, ""], [0, "Traceback"]]) {
+          shell.toggles = [0, 0]
+          second.launchDefault()
+          AiTeamBackend.handleFinished(code, data)
+          shell.expect("opens after " + code + " " + data, shell.toggles, [0, 1])
+          shell.expect("with an error after " + code + " " + data, AiTeamBackend.error !== "", true)
+          shell.expect("and keeps it in the panel", AiTeamBackend.keptError, AiTeamBackend.error)
+        }
+
+        AiTeamBackend.usageFollowUpMs = 20
+        shell.mainRunner = shell.openWhileRefreshing().runner
+        shell.asked = RunLog.calls.length
+        followed.start()
       } catch (error) {
         shell.problems.push(error + " " + error.stack)
+        shell.finish()
       }
-      console.warn(shell.problems.length ? shell.problems.join("; ") : "WIDGET_PASS")
-      Qt.quit()
     }
   }
 }
