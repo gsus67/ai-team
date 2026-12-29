@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Explicit native worker recipe with a final-report transport boundary, no routing."""
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 import context_policy

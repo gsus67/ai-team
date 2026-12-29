@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Claude Code and Codex hook: past the usage limit, tell the session to stop and leave a handoff. It must never break a session."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import time
 
 from host_shell import detect, usage_collector
 
 CACHE_SECONDS = 60
+FAILURE_SECONDS = 30  # a CLI that fails or hangs is not asked again on every tool call
 USAGE_GUARD_MESSAGE = (
     'AI Team: cuota de la cuenta, no contexto de la sesión: {label} va por el {used} % y tu límite es {limit} %. '
     'No delegues trabajo nuevo a obreros ni subagentes; '
@@ -48,10 +51,16 @@ def read_limits(agent, codex_home, claude_dir=''):
         suffix = '-codex-' + hashlib.sha256(os.fsencode(codex_home)).hexdigest()[:12]
     cache = root / f'usage-guard{suffix}.json'
     try:
-        if time.time() - cache.stat().st_mtime < CACHE_SECONDS:
-            return json.loads(cache.read_text())
+        age = time.time() - cache.stat().st_mtime
+        cached = json.loads(cache.read_text())
     except (OSError, ValueError):
         pass
+    else:
+        if cached is None:  # the last reading failed
+            if age < FAILURE_SECONDS:
+                raise ValueError
+        elif age < CACHE_SECONDS:
+            return cached
     tool = usage_collector(detect(), agent)
     if tool is None:
         return []
@@ -67,13 +76,23 @@ def read_limits(agent, codex_home, claude_dir=''):
             base.chmod(0o700)
             private.chmod(0o700)
             environment['XDG_CACHE_HOME'] = str(private)
-    result = subprocess.run([tool, '--limits-only'], capture_output=True, text=True, timeout=10, check=True, env=environment)
-    limits = json.loads(result.stdout)['limits']
-    root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', dir=root, delete=False) as stream:
-        json.dump(limits, stream)
-    os.replace(stream.name, cache)
+    command = [sys.executable, tool, '--limits-only'] if tool.endswith('.py') else [tool, '--limits-only']
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True, env=environment)
+        limits = json.loads(result.stdout)['limits']
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        with contextlib.suppress(OSError):
+            save_cache(cache, None)
+        raise
+    save_cache(cache, limits)
     return limits
+
+
+def save_cache(cache, value):
+    cache.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=cache.parent, delete=False) as stream:
+        json.dump(value, stream)
+    os.replace(stream.name, cache)
 
 
 def main():

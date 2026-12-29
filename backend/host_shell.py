@@ -1,5 +1,7 @@
 """Detect the desktop host and build its native commands."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import base64
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
@@ -9,7 +11,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 from typing import Literal
 import zlib
 
@@ -133,11 +134,15 @@ def terminal_command(host: Host, argv: Sequence[str], *, environ: Mapping[str, s
 
 
 def terminal_cwd_tool(host: Host, which: Callable[[str], str | None] = shutil.which) -> str | None:
+    if host.name == 'swayshell':
+        return str(Path(__file__).resolve().parent / 'sway_cwd.py')
     return which('omarchy-cmd-terminal-cwd') if host.name == 'omarchy' else None
 
 
 def usage_collector(host: Host, agent: str, environ: Mapping[str, str] = os.environ,
                     which: Callable[[str], str | None] = shutil.which) -> str | None:
+    if host.name == 'swayshell':
+        return str(Path(__file__).resolve().parent / f'usage_collector_{agent}.py')
     if host.name != 'omarchy':
         return None
     command = f'omarchy-agent-usage-{agent}'

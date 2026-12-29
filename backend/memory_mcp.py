@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Select ECC's official project root, then replace this process with its MCP."""
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import i18n
 from i18n import tr
 

@@ -12,14 +12,18 @@ It also writes, for the four accounts, a token breakdown (by kind, project and t
 with an estimated API cost) to ~/.local/state/omarchy/agents/breakdown/.
 """
 
+import sys
+sys.dont_write_bytecode = True  # SwayShell revokes a module whose folder gains any file
 import contextlib
+import importlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
-import sys
+import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -63,6 +67,45 @@ def state_dir():
 
 def collector_path(account):
     return Path(os.environ.get('OMARCHY_PATH') or '/usr/share/omarchy') / 'bin' / ACCOUNTS[account]['collector']
+
+
+def backend(name):
+    """A module of the plugin's backend, imported with its own folder on the path."""
+    folder = str(Path(__file__).resolve().parents[2] / 'backend')
+    if folder not in sys.path:
+        sys.path.append(folder)
+    return importlib.import_module(name)
+
+
+def native_host():
+    """True where no Omarchy panel or collector exists, so every account is read from its CLI."""
+    return backend('host_shell').detect(which=shutil.which).name == 'swayshell'
+
+
+def selected_accounts():
+    """Accounts the user turned on: where the CLIs are asked, no other one is started."""
+    agents = (read_settings() or {}).get('agents')
+    return tuple(account for account in BREAKDOWN_ACCOUNTS if isinstance(agents, dict) and agents.get(account) is True)
+
+
+def write_native_limits(accounts):
+    """Ask the CLIs of ``accounts`` all at once and write each record as it arrives.
+
+    Returns the ids that failed: their previous record stays.
+    """
+    if not accounts:
+        return []
+    native, failed = backend('usage_native'), []
+    with ThreadPoolExecutor(len(accounts)) as pool:
+        pending = {pool.submit(native.record, account): account for account in accounts}
+        for future in as_completed(pending):
+            account = pending[future]
+            try:
+                write(account, future.result(), state_dir())
+            except Exception as error:  # one broken account must not hide the other
+                print('ai-team-usage: ' + account + ' failed: ' + type(error).__name__, file=sys.stderr)
+                failed.append(account)
+    return failed
 
 
 def collect(account, flags=()):
@@ -141,15 +184,13 @@ def prices_path():
     return (Path(config) if config else Path.home() / '.config') / 'omarchy/agents/prices.json'
 
 
-def window_days_setting():
-    """The selected measurement window (7 or 30 days) from the plugin settings: 7 when the file or key is absent,
-    None when the file or the value is not valid (no measurement is published then). Read-only, strict."""
+def read_settings():
+    """The plugin settings: {} without a file, None when it is not a readable JSON object. Read-only, strict."""
     path = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'omarchy-ai-team/settings.json'
-    module = usage_start()
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     except FileNotFoundError:
-        return module.DEFAULT_WINDOW_DAYS
+        return {}
     except OSError:
         return None
     try:
@@ -157,7 +198,15 @@ def window_days_setting():
             data = json.loads(handle.read(MAX_SETTINGS_BYTES + 1)[:MAX_SETTINGS_BYTES])
     except (OSError, ValueError, RecursionError):
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def window_days_setting():
+    """The selected measurement window (7 or 30 days) from the plugin settings: 7 when the file or key is absent,
+    None when the file or the value is not valid (no measurement is published then). Read-only, strict."""
+    module = usage_start()
+    data = read_settings()
+    if data is None:
         return None
     if 'usageWindowDays' not in data:
         return module.DEFAULT_WINDOW_DAYS
@@ -232,7 +281,10 @@ def main(argv=None):
     arguments = argv if argv is not None else sys.argv[1:]
     flags = [flag for flag in arguments if flag in ('--force', '--limits-only')]
     status = 0
-    for account in () if '--breakdowns-only' in arguments else ACCOUNTS:  # --breakdowns-only never runs the official collectors
+    accounts = () if '--breakdowns-only' in arguments else ACCOUNTS  # --breakdowns-only never asks for limits
+    if accounts and native_host():
+        status, accounts = int(bool(write_native_limits(selected_accounts()))), ()
+    for account in accounts:
         try:
             write(account, collect(account, flags), state_dir())
         except Exception as error:  # one broken account must not hide the other
