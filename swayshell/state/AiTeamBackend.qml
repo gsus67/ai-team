@@ -27,7 +27,10 @@ Item {
   property bool reconcilePending: false
   property var currentArguments: []
   property bool shellRestartScheduled: false
-  property var pendingArguments: null
+  property var pendingArguments: null // waits for the host to find systemd-run
+  property bool followWaiting: false
+  property int probeRetries: 0
+  property int probeRetryMs: 1000
 
   signal openRequested()
 
@@ -50,14 +53,44 @@ Item {
     root.openPanels = Math.max(0, root.openPanels - 1)
   }
 
+  // Some hosts look for a runner's executable only when asked; older ones do it on creation.
+  function probe(target): void {
+    if (typeof target.check === "function") target.check()
+  }
+
+  // A command that never reached the runner is reported as one that failed.
+  function abandon(args, code: int): void {
+    root.launchRequested = args[0] === "launch-default"
+    root.currentArguments = args
+    root.error = ""
+    root.operation = ({})
+    root.handleFinished(code, "")
+  }
+
+  // The host gave up looking for systemd-run without an answer.
+  function probeUndecided(): void {
+    if (root.pendingArguments === null) return
+    if (root.probeRetries < 3) {
+      root.probeRetries += 1
+      probeTimer.restart()
+      return
+    }
+    const queued = root.pendingArguments
+    root.pendingArguments = null
+    root.probeRetries = 0
+    root.abandon(queued, -1)
+  }
+
   function run(args): bool {
     if (runner.busy) return false
     if (!runner.checked) {
-      root.pendingArguments = args
+      // The status a panel asks for must not replace a queued command.
+      if (args[0] !== "status" || root.pendingArguments === null) root.pendingArguments = args
+      root.probe(runner)
       return true
     }
     if (!runner.exists) {
-      root.error = root.tr("La operación no pudo completarse.")
+      root.abandon(args, 1)
       return false
     }
     messageTimer.restart()
@@ -101,11 +134,16 @@ Item {
   }
 
   // The figures a `status` reported as still being read. A second runner asks, so that nothing on the
-  // panel is disabled or cleared meanwhile; only the snapshot is taken from its answer.
+  // panel is disabled or cleared meanwhile; only those figures are taken from its answer.
   function followUsage(): void {
     if (!root.panelOpen) return // the next opening asks anyway
     if (runner.busy || follower.busy) {
       usageTimer.restart()
+      return
+    }
+    if (!follower.checked) {
+      root.followWaiting = true
+      root.probe(follower)
       return
     }
     follower.generation = root.generation
@@ -116,7 +154,12 @@ Item {
     if (follower.generation !== root.generation || data === "") return
     try {
       const result = JSON.parse(data)
-      if (result.ok && result.data) root.snapshot = result.data
+      if (!result.ok || !result.data) return
+      // Everything else keeps its object: replacing it would rewrite the fields being typed in.
+      const figures = {}
+      for (const key of ["usage", "roleUsage"])
+        if (result.data[key] !== undefined) figures[key] = result.data[key]
+      root.snapshot = Object.assign({}, root.snapshot, figures)
     } catch (parseError) {
       // The panel keeps what it shows; the next command reports its own problems.
     }
@@ -178,6 +221,12 @@ Item {
   }
 
   Timer {
+    id: probeTimer
+    interval: root.probeRetryMs
+    onTriggered: root.probe(runner)
+  }
+
+  Timer {
     id: usageTimer
     interval: root.usageFollowUpMs
     onTriggered: root.followUsage()
@@ -213,7 +262,9 @@ Item {
     outputLimit: 8388608
     timeoutMs: 240000
     onCheckedChanged: {
-      if (runner.checked && root.pendingArguments !== null) {
+      if (!runner.checked) return
+      root.probeRetries = 0
+      if (root.pendingArguments !== null) {
         const queued = root.pendingArguments
         root.pendingArguments = null
         root.run(queued)
@@ -222,13 +273,32 @@ Item {
     onFinished: (code, data) => root.handleFinished(code, data)
   }
 
+  // Not every host has probeEnded().
+  Connections {
+    target: runner
+    ignoreUnknownSignals: true
+    function onProbeEnded(): void { root.probeUndecided() }
+  }
+
   LocalRunner {
     id: follower
     property int generation: 0
     executable: "/usr/bin/systemd-run"
     outputLimit: 8388608
     timeoutMs: 240000
+    onCheckedChanged: {
+      if (follower.checked && root.followWaiting) {
+        root.followWaiting = false
+        root.followUsage()
+      }
+    }
     onFinished: (code, data) => root.handleFollowUp(data)
+  }
+
+  Connections {
+    target: follower
+    ignoreUnknownSignals: true
+    function onProbeEnded(): void { usageTimer.restart() }
   }
 
   LocalRunner {

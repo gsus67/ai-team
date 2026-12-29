@@ -9,7 +9,7 @@ import "Module/state"
 Window {
   id: shell
   visible: true
-  onFrameSwapped: if (!regression.running && !regression.done) regression.start()
+  onFrameSwapped: if (!started.running && !started.done) started.start()
 
   property var toggles: [0, 0]
   property var problems: []
@@ -28,7 +28,63 @@ Window {
   }
 
   function reply(n, extra): string {
-    return JSON.stringify(Object.assign({ ok: true, data: { n: n } }, extra || {}))
+    return JSON.stringify(Object.assign({ ok: true, data: { usage: [n], roleUsage: { total: n }, memory: { n: n } } }, extra || {}))
+  }
+
+  function figures(): var {
+    const snapshot = AiTeamBackend.snapshot
+    return [snapshot.usage, snapshot.roleUsage, snapshot.memory]
+  }
+
+  // A launch before the host has looked for systemd-run; its first look ends without an answer.
+  Timer {
+    id: started
+    property bool done: false
+    interval: 0
+    onTriggered: {
+      done = true
+      AiTeamBackend.probeRetryMs = 10
+      RunLog.lapses = 1
+      second.launchDefault()
+      AiTeamBackend.panelOpened()
+      AiTeamBackend.panelClosed()
+      probed.start()
+    }
+  }
+
+  Timer {
+    id: probed
+    interval: 200
+    onTriggered: {
+      shell.expect("the queued launch runs once the probe answers", RunLog.calls.length, 1)
+      shell.expect("it is the launch", RunLog.calls.length && shell.lastCall().args[shell.lastCall().args.length - 1], "launch-default")
+      shell.expect("after a second probe", RunLog.probes, 2)
+
+      // Every probe ends without an answer.
+      shell.mainRunner = shell.lastCall().runner
+      shell.mainRunner.checked = false
+      RunLog.lapses = 4
+      second.launchDefault()
+      unanswered.start()
+    }
+  }
+
+  Timer {
+    id: unanswered
+    interval: 300
+    onTriggered: {
+      shell.expect("gives up without running", RunLog.calls.length, 1)
+      shell.expect("after the retries", RunLog.probes, 6)
+      shell.expect("opens the panel", shell.toggles, [0, 1])
+      shell.expect("with the error", AiTeamBackend.keptError !== "", true)
+      shell.toggles = [0, 0]
+      AiTeamBackend.error = ""
+      AiTeamBackend.keptError = ""
+      shell.mainRunner.exists = true
+      shell.mainRunner.checked = true
+      shell.expect("nothing left queued", RunLog.calls.length, 1)
+      regression.start()
+    }
   }
 
   // Opens the panel and answers its status saying a usage writer is at work.
@@ -62,8 +118,10 @@ Window {
 
         AiTeamBackend.error = "kept"
         AiTeamBackend.operation = { restorePreview: 1 }
+        const memory = AiTeamBackend.snapshot.memory
         shell.follower.finished(0, shell.reply(2, { usageRefreshing: true }))
-        shell.expect("new figures", AiTeamBackend.snapshot.n, 2)
+        shell.expect("only the usage figures change", shell.figures(), [[2], { total: 2 }, { n: 1 }])
+        shell.expect("the rest keeps its object", AiTeamBackend.snapshot.memory === memory, true)
         shell.expect("the error stays", AiTeamBackend.error, "kept")
         shell.expect("so does the preview", AiTeamBackend.operation, { restorePreview: 1 })
         shell.asked = RunLog.calls.length
@@ -94,7 +152,7 @@ Window {
       AiTeamBackend.run(["set-language", "es"])
       AiTeamBackend.handleFinished(0, shell.reply(3))
       shell.follower.finished(0, shell.reply(4))
-      shell.expect("an answer older than the last command is dropped", AiTeamBackend.snapshot.n, 3)
+      shell.expect("an answer older than the last command is dropped", AiTeamBackend.snapshot.usage, [3])
 
       shell.openWhileRefreshing()
       while (AiTeamBackend.panelOpen) AiTeamBackend.panelClosed()
@@ -124,10 +182,8 @@ Window {
 
   Timer {
     id: regression
-    property bool done: false
     interval: 0
     onTriggered: {
-      done = true
       try {
         second.launchDefault()
         shell.fail()
@@ -163,7 +219,7 @@ Window {
         }
 
         AiTeamBackend.usageFollowUpMs = 20
-        shell.mainRunner = shell.openWhileRefreshing().runner
+        shell.openWhileRefreshing()
         shell.asked = RunLog.calls.length
         followed.start()
       } catch (error) {
