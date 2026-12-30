@@ -16,11 +16,11 @@ HARNESS_SCRIPT = Path(__file__).resolve().with_name('harness.py')
 # un paso encadena varias y cortarlo antes dejaría una instalación o actualización a medias.
 STEP_TIMEOUT_SECONDS = 900
 AGENT_IDS = ('claude', 'claude-2', 'codex', 'codex-2', 'pi', 'muse', 'antigravity')
-GOAL_IDS = ('superpowers', 'memory', 'team', 'local-tools')
+GOAL_IDS = ('superpowers', 'memory', 'team', 'local-tools', 'design')
 LANGUAGES = ('system', 'es', 'en')
 SET_AGENTS_DEPENDENTS = frozenset((
     'set-default-agent', 'superpowers-all', 'memory-all', 'team-all',
-    'local-tools-all', 'team-recommend', 'team-set', 'launcher-menu',
+    'local-tools-all', 'design-all', 'team-recommend', 'team-set', 'launcher-menu',
 ))
 
 
@@ -213,7 +213,7 @@ def plan_steps(answers: dict, snapshot: dict, host) -> list[list[str]]:
             want_on, cur_on = goal in wanted_set, current_goals.get(goal, False)
             if want_on and not cur_on and has_effective_agent:
                 steps.append([f'{goal}-all', 'enable'])
-            elif not want_on and (cur_on or first_selection):
+            elif not want_on and (cur_on or (first_selection and goal != 'design')):  # nace apagado
                 steps.append([f'{goal}-all', 'disable'])
 
     team_data = snapshot.get('team', {})
@@ -304,7 +304,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--default', choices=('none', *AGENT_IDS), metavar='ID',
                         help=tr('Perfil predeterminado (ID o none)'))
     parser.add_argument('--goals', type=_arg_type(parse_goals), metavar='goals|none',
-                        help=tr('Objetivos que activar (superpowers,memory,team,local-tools o none)'))
+                        help=tr('Objetivos que activar (superpowers,memory,team,local-tools,design o none)'))
     parser.add_argument('--team', choices=('recommended', 'keep'),
                         help=tr('Papeles del equipo: mantener o restablecer recomendados'))
     parser.add_argument('--role', dest='roles', action='append', type=_arg_type(parse_role), default=[],
@@ -431,7 +431,7 @@ def _ask_interactive(snapshot: dict, host_name: str, in_stream, out) -> dict:
     guard = team_data.get('usageGuard', {'enabled': True, 'percent': 90})
     guard_actual = str(guard.get('percent', 90)) if guard.get('enabled', True) else 'off'
     questions = [
-        ('goals', tr('{num}. Objetivos (superpowers,memory,team,local-tools o none) [actual: {actual}]: ', num=num, actual=','.join(cur_goals) or 'none'), parse_goals),
+        ('goals', tr('{num}. Objetivos (superpowers,memory,team,local-tools,design o none) [actual: {actual}]: ', num=num, actual=','.join(cur_goals) or 'none'), parse_goals),
         ('team', tr('{num}. Papeles del equipo (keep/recommended) [actual: keep]: ', num=num + 1), lambda raw: _parse_choice(raw, ('keep', 'recommended'))),
         ('github_flow', tr('{num}. Flujo GitHub por tarea (on/off) [actual: {actual}]: ', num=num + 2, actual='on' if team_data.get('githubFlow') else 'off'), parse_on_off),
         ('second_coder', tr('{num}. Programar 2 (on/off) [actual: {actual}]: ', num=num + 3, actual='on' if team_data.get('secondCoder') else 'off'), parse_on_off),

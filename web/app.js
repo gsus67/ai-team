@@ -244,6 +244,14 @@
       toggle(component.enabled, component.enabled ? tr('Activada') : tr('Desactivada'), () => act('component', { component: component.id, action: component.enabled ? 'disable' : 'enable' })),
       action(tr('Comprobar'), 'component', { component: component.id, action: 'verify' }))));
 
+  const designSection = () => {
+    const design = state.design || { rows: [], notice: '' };
+    return design.rows.length ? section(tr('Diseño'),
+      ...design.rows.map((skill) => row(grow(skill.name, [skill.license, skill.repo, skill.commit].join(' · ')),
+        el('span', { class: 'muted', text: skill.status }))),
+      el('p', { class: 'muted', text: design.notice })) : null;
+  };
+
   const teamSection = () => {
     const guard = state.team.usageGuard || { enabled: true, percent: 90 };
     const percent = el('input', { type: 'number', min: 50, max: 99, value: guard.percent, 'aria-label': tr('Porcentaje'), disabled: pending });
@@ -327,7 +335,7 @@
     if (route.page === 'equipo') return [teamSection()];
     if (route.page === 'consumo') return [usageSection()];
     if (route.page === 'memoria') return [memorySection()];
-    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), maintenanceSection(), languageSection()];
+    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), designSection(), maintenanceSection(), languageSection()];
     return [el('p', { class: 'muted', text: state.summary && state.summary.text }), goalsSection(), agentsSection()];
   };
 

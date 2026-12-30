@@ -524,6 +524,7 @@ class ActionTests(WebCase):
             ('set-agent', ('agent', 'pi'), ('enabled', False)): ['set-agent', 'pi', 'false'],
             ('set-default-agent', ('agent', 'none')): ['set-default-agent', 'none'],
             ('component', ('component', 'team'), ('action', 'verify')): ['team-all', 'verify'],
+            ('component', ('component', 'design'), ('action', 'enable')): ['design-all', 'enable'],
             ('usage-guard', ('enabled', True), ('percent', 85)): ['usage-guard', 'true', '85'],
             ('usage-window', ('days', 30)): ['usage-window', '30'],
             ('team-github', ('enabled', True)): ['team-github', 'true'],
@@ -941,6 +942,13 @@ class DataTests(WebCase):
         view = web_local.project(snapshot)
         self.assertNotIn('sk-abcdefghijklmnopqrstuvwxyz', json.dumps(view))
         self.assertNotIn('credentials', view['agents'][0])
+
+    def test_projection_limits_design_to_its_rows_and_notice(self):
+        row = {'name': 'impeccable', 'purpose': 'p', 'license': 'Apache-2.0', 'repo': 'a/b', 'commit': '1234567',
+               'status': 'Conectada'}
+        snapshot = dict(FAKE_SNAPSHOT, design={'rows': [dict(row, path='/srv/x')], 'notice': 'aviso', 'root': '/srv/y'})
+        self.assertEqual(web_local.project(snapshot)['design'], {'rows': [row], 'notice': 'aviso'})
+        self.assertEqual(web_local.project(FAKE_SNAPSHOT)['design'], {'rows': [], 'notice': ''})
 
     def test_real_panel_snapshot_projection_exposes_no_secret_or_local_path(self):
         import harness
