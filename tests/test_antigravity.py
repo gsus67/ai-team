@@ -688,7 +688,7 @@ class AntigravityComponentsTests(StubProfile):
         agent = dict(id='antigravity', name='Antigravity', enabled=True,
                      installation='installed', binary=str(self.stub()), version='1.5.29')
         config = {}
-        self.assertEqual(set(native_antigravity.COMPONENTS), {'memory', 'superpowers', 'local-tools', 'team'})
+        self.assertEqual(set(native_antigravity.COMPONENTS), {'memory', 'superpowers', 'local-tools', 'team', 'design'})
         with i18n.using('es'):
             for key in native_antigravity.COMPONENTS:
                 with self.subTest(component=key):

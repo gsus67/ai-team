@@ -1153,5 +1153,9 @@
   "Pendiente de descargar": "Waiting to download",
   "Sin descargar": "Not downloaded",
   "Conectada": "Connected",
-  "Descargada, sin conectar": "Downloaded, not connected"
+  "Descargada, sin conectar": "Downloaded, not connected",
+  "Diseño": "Design",
+  "Skills de diseño listas": "Design skills ready",
+  "Conectar las skills de diseño a los perfiles seleccionados": "Connect the design skills to the selected profiles",
+  "Impeccable se copia sin hooks. Al usarla descarga su propio motor desde sus publicaciones, con suma comprobada, pregunta por la telemetría y busca actualizaciones.": "Impeccable is copied without hooks. When used, it downloads its own engine from its releases, with a verified checksum, asks about telemetry and checks for updates."
 }

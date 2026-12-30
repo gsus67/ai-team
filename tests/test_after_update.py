@@ -141,7 +141,7 @@ class AfterUpdateTests(unittest.TestCase):
                           for call in self.apply_component.call_args_list], [
             ('superpowers', 'claude', 'verify'), ('memory', 'claude', 'verify'),
             ('local-tools', 'claude', 'verify'),
-            ('team', 'claude', 'verify')])
+            ('team', 'claude', 'verify'), ('design', 'claude', 'verify')])
         stored = harness.load_config()
         self.assertEqual(stored['pluginVersion'], self.version)
         self.assertEqual(stored['foreign'], 'preserve')
@@ -154,6 +154,7 @@ class AfterUpdateTests(unittest.TestCase):
     def test_disabled_unselected_and_missing_targets_are_untouched(self):
         config = self.configured('previous')
         config['superpowersEnabled'] = False
+        config['designEnabled'] = False
         config['team']['enabled'] = False
         harness.save_config(config)
         self.states['memory']['claude']['enabled'] = False

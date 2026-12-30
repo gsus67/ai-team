@@ -436,7 +436,7 @@ class BackendTests(unittest.TestCase):
         result, reply = self.run_cli("status")
         self.assertEqual(result.returncode, 0)
         data = reply["data"]
-        self.assertEqual([row["id"] for row in data["goals"]], ["quality", "memory", "tokens", "security"])
+        self.assertEqual([row["id"] for row in data["goals"]], ["quality", "memory", "tokens", "security", "design"])
         self.assertEqual(data["summary"], {"text": "Selecciona un agente", "page": "", "state": "pending"})
         self.assertNotIn("securityAudit", data)
         self.assertFalse(marker.exists())
@@ -451,7 +451,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertNotIn("securityAudit", reply["data"])
         self.assertEqual(reply["data"]["summary"]["text"], "Selecciona un agente")
-        self.assertTrue(all(row["enabled"] for row in reply["data"]["goals"][2:]))
+        self.assertTrue(all(row["enabled"] for row in reply["data"]["goals"][2:4]))
         self.assertEqual(harness.config_path().read_bytes(), original)
         self.assertFalse(marker.exists())
 
@@ -492,7 +492,7 @@ class BackendTests(unittest.TestCase):
         result, reply = self.run_cli("status")
         self.assertEqual(result.returncode, 0)
         self.assertEqual({row["id"] for row in reply["data"]["components"]},
-                         {"superpowers", "memory", "local-tools", "team"})
+                         {"superpowers", "memory", "local-tools", "team", "design"})
         self.assertNotIn("workflow", reply["data"])
         self.assertEqual(harness.config_path().read_bytes(), original)
         self.assertEqual(harness.load_config(), config)

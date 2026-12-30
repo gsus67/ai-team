@@ -48,6 +48,7 @@ import native_local_tools
 import goals
 import team
 import native_team
+import native_design
 import ai_check
 
 
@@ -61,7 +62,8 @@ PROFILE_DIRS = {"codex-2": ".codex-2", "claude-2": ".claude-2"}
 MANAGED = {"superpowers": ("Superpowers", native_plugins),
            "memory": (tr('Memoria compartida · ECC'), shared_memory),
            "local-tools": (tr('Herramientas locales'), native_local_tools),
-           "team": (tr('Equipo'), native_team)}
+           "team": (tr('Equipo'), native_team),
+           "design": (tr('Diseño'), native_design)}
 
 
 class HarnessError(Exception):
@@ -766,7 +768,8 @@ def is_new_config(config):
 
 def initialize_goals(config):
     """Only for the first explicit selection: later, a goal that is off was turned off on purpose."""
-    config.update({key + 'Enabled': True for key in MANAGED if key != 'team'})
+    # Design downloads third-party skills, so it is only ever turned on by hand.
+    config.update({key + 'Enabled': True for key in MANAGED if key not in ('team', 'design')})
     config.setdefault('team', {})['enabled'] = True
 
 
@@ -991,6 +994,11 @@ def _status(config=None, *, include_usage=True):
                            "projectOptions": project_options}}
     team_component = next(row for row in components if row['id'] == 'team')
     result['team'] = {**team_state(config), **team_component}
+    design_component = next(row for row in components if row['id'] == 'design')
+    result['design'] = {'rows': native_design.rows(design_component, {row['id'] for row in agents if row['enabled']}),
+                        'notice': tr('Impeccable se copia sin hooks. Al usarla descarga su propio motor desde sus '
+                                     'publicaciones, con suma comprobada, pregunta por la telemetría y busca '
+                                     'actualizaciones.')}
     result['context'] = context_policy.snapshot(config)
     result['usage'] = usage_summary.rows(agents) if include_usage else []
     result['roleUsage'] = role_usage.summary(agents, window_days=usage_window(config))
@@ -1218,6 +1226,8 @@ def _main(argv=None):
     team_all.add_argument('action', choices=('enable', 'disable', 'verify', 'sync'))
     tools = commands.add_parser('local-tools-all', help=tr('Conectar conocimientos locales a los perfiles seleccionados'))
     tools.add_argument('action', choices=('enable','disable','verify','sync'))
+    design = commands.add_parser('design-all', help=tr('Conectar las skills de diseño a los perfiles seleccionados'))
+    design.add_argument('action', choices=('enable', 'disable', 'verify', 'sync'))
     tool_group = commands.add_parser('tool-group', help=tr('Activar o desactivar un grupo del catálogo local'))
     tool_group.add_argument('group', choices=tuple(local_catalog.GROUPS))
     tool_group.add_argument('action', choices=('enable', 'disable'))
@@ -1670,8 +1680,13 @@ def _main(argv=None):
             agent = args.agent if args.command == "launch" else config.get("defaultAgent", "")
             launch_agent(config, agent, role=args.role, context_override=args.context_override)
             message = tr('Lanzamiento solicitado para {nombre} con su modelo y permisos nativos.', nombre=AGENTS[agent])
-        elif args.command in ("superpowers-all", "memory-all", "local-tools-all", "team-all"):
+        elif args.command in ("superpowers-all", "memory-all", "local-tools-all", "team-all", "design-all"):
             key = args.command.removesuffix("-all")
+            if args.command == "design-all" and args.action == "enable":
+                # The only place that downloads. The preference is kept first, so a failure stays pending.
+                config["designEnabled"] = True
+                save_config(config)
+                native_design.download()
             manage_component(config, key, args.action)
             message = tr('Aplicado. Abre sesiones nuevas para usarlo.')
         reply = {"ok": True, "data": panel_snapshot(config), "message": message, "operation": operation}

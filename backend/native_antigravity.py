@@ -18,7 +18,7 @@ class AntigravityError(PluginError):
 
 
 UNSUPPORTED = tr('Antigravity no admite este componente en esta versión. No se escribió ninguna configuración.')
-COMPONENTS = ('memory', 'superpowers', 'local-tools', 'team')
+COMPONENTS = ('memory', 'superpowers', 'local-tools', 'team', 'design')
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
 FALLBACK_MODELS = [
     {'id': 'gemini-4-neon', 'efforts': list(EFFORTS)},
