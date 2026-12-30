@@ -28,6 +28,15 @@ original de las dependencias y de los proyectos del usuario.
 - Pi: agente adicional con Grok/xAI y Nous mediante proveedores nativos.
 - Catálogo local: herramientas deterministas, sin hooks,
   inferencia ni otra memoria al auditar.
+- Diseño: tres skills opcionales (apagada por defecto), disponibles en Claude,
+  Codex y Pi (no en Muse ni Antigravity): `frontend-design` de
+  `anthropics/skills` (Apache-2.0), Impeccable de `pbakaus/impeccable`
+  (Apache-2.0, sin hooks) y las reglas de interfaz web de
+  `vercel-labs/web-interface-guidelines` (MIT). Descarga versiones fijas solo
+  al activarla (necesita `git` y red); desactivar retira la conexión y conserva
+  los archivos. Al usarse, Impeccable descarga su propio motor desde sus
+  publicaciones con suma comprobada, pregunta por la telemetría y busca
+  actualizaciones.
 
 Las alternativas se evalúan aisladas con datos sintéticos, nunca conectando dos
 motores de memoria a sesiones reales. Una sustitución necesita evidencia comparable,
@@ -39,7 +48,7 @@ son evaluaciones históricas, no motores simultáneos activos.
 ## Interfaz nativa y uso habitual
 
 Usar una pantalla única de 380 de ancho con cabecera de estado y selector
-múltiple de agentes; las páginas de agente viven en **Ajustes**. Incluir cuatro
+múltiple de agentes; las páginas de agente viven en **Ajustes**. Incluir cinco
 objetivos con un interruptor cada uno, **Abrir predeterminado**, **Actualizar
 todo** y **Ajustes**. Las filas ocupan una línea. Las listas cortas usan botones
 segmentados para que ninguna opción quede recortada. Tocar nombre/estado abre

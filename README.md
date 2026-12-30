@@ -9,6 +9,7 @@ Desktop bar panel that makes your selected AI agents work as one team. It config
 - **Quality:** Superpowers as the working method.
 - **Shared memory:** ECC Memory Vault, local and open source, with one memory per project.
 - **Tokens and security:** a catalog of local tools that agents use before inference.
+- **Design:** three skills for web interfaces, off by default and available on Claude, Codex and Pi (not Muse or Antigravity): `frontend-design` from `anthropics/skills` (Apache-2.0), Impeccable from `pbakaus/impeccable` (Apache-2.0, no hooks) and the web interface guidelines from `vercel-labs/web-interface-guidelines` (MIT). Downloads pinned versions only when enabled (requires `git` and network); disabling removes the connection and keeps the files. When used, Impeccable downloads its own engine from its releases with checksum verification, asks about telemetry and checks for updates.
 - **Maintenance:** updates, memory backups, export and restore from the panel.
 
 ## Requirements
@@ -61,7 +62,7 @@ In an interactive terminal, press Enter to keep any current value; the wizard sh
 
 ```sh
 python3 backend/harness.py setup --agents claude,codex --default claude \
-  --goals superpowers,memory,team,local-tools --usage-guard 90 --dry-run
+  --goals superpowers,memory,team,local-tools,design --usage-guard 90 --dry-run
 ```
 
 Available flags: `--agents`, `--default`, `--goals`, `--team recommended|keep`, `--role role=agent:model[:effort]`, `--github-flow on|off`, `--second-coder on|off`, `--usage-guard 90|off`, `--language system|es|en`, `--launcher-menu on|off` (only when a panel host is detected), `--dry-run`, `--json` and `--yes`.
