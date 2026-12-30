@@ -25,7 +25,7 @@ ColumnLayout {
   readonly property var fonts: Style.font
   readonly property var summary: root.snapshot.summary || ({text: root.tr("Consultando…"), page: "", state: "pending"})
   readonly property var launcher: root.snapshot.launcher || ({})
-  readonly property string componentId: root.page === "quality" ? "superpowers" : root.page === "tokens" || root.page === "security" ? "local-tools" : root.page === "memory" ? "memory" : root.page === "team" ? "team" : ""
+  readonly property string componentId: root.page === "quality" ? "superpowers" : root.page === "tokens" || root.page === "security" ? "local-tools" : root.page === "memory" ? "memory" : root.page === "team" ? "team" : root.page === "design" ? "design" : ""
   readonly property var component: (root.snapshot.components || []).find(item => item.id === root.componentId) || ({})
   signal commandRequested(var arguments)
   signal restoreRequested(var arguments, string explanation)
@@ -175,15 +175,15 @@ ColumnLayout {
             required property var modelData
             objectName: "goal-" + modelData.id
             Layout.fillWidth: true
-            icon: ({quality: "󰄬", memory: "󰆼", tokens: "󰓅", security: "󰒃"})[modelData.id] || ""
-            label: ({quality: root.tr("Calidad"), memory: root.tr("Memoria"), tokens: "Tokens", security: root.tr("Seguridad")})[modelData.id] || modelData.name
+            icon: ({quality: "󰄬", memory: "󰆼", tokens: "󰓅", security: "󰒃", design: "󰏘"})[modelData.id] || ""
+            label: ({quality: root.tr("Calidad"), memory: root.tr("Memoria"), tokens: "Tokens", security: root.tr("Seguridad"), design: root.tr("Diseño")})[modelData.id] || modelData.name
             status: modelData.line
             checked: modelData.enabled
             busy: root.busy
             onOpened: root.page = modelData.id
             onToggled: {
               const action = modelData.enabled ? "disable" : "enable"
-              root.commandRequested(modelData.id === "quality" ? ["superpowers-all", action] : modelData.id === "memory" ? ["memory-all", action] : ["tool-group", modelData.id, action])
+              root.commandRequested(modelData.id === "quality" ? ["superpowers-all", action] : modelData.id === "memory" ? ["memory-all", action] : modelData.id === "design" ? ["design-all", action] : ["tool-group", modelData.id, action])
             }
           }
         }
@@ -330,6 +330,14 @@ ColumnLayout {
         busy: root.busy
         onCommandRequested: arguments => root.commandRequested(arguments)
         onUninstallRequested: (toolId, items) => root.uninstallRequested(["catalog-uninstall", toolId], root.tr("Se quitará: {herramientas}. Tus proyectos no cambian.", {herramientas: items.join(", ")}))
+      }
+
+      DesignPage {
+        translations: root.translations
+        objectName: "design-page"
+        visible: root.page === "design"
+        Layout.fillWidth: true
+        info: root.snapshot.design || ({})
       }
 
       TeamPage {
