@@ -87,12 +87,14 @@ const state = {
     { id: 'tools', name: 'Seguridad', enabled: true, state: 'warning', line: 'falta una' }],
   launcher: { defaultAgent: '', detail: '' }, team: { githubFlow: false, secondCoder: false, usageGuard: { enabled: true, percent: 90 }, roles: {} },
   memory: { backupSettings: {}, timer: {}, projectCount: 0 }, usage: [], usageWindowDays: 7,
+  design: { rows: [{ name: 'impeccable', purpose: 'Pulir interfaces', license: 'Apache-2.0', repo: 'a/impeccable', commit: '1234567', status: 'Sin descargar' }], notice: 'Aviso de diseño' },
 };
 let expire = false;
 let loggedIn = true;
 let loginView = null;  // lo que el servidor devolvería como `login` de esta sesión
 const loginCalls = [];
 const openCalls = [];
+const componentCalls = [];
 let statePolls = 0;
 const stateRequests = [];
 let serverDown = false;
@@ -134,6 +136,7 @@ const fetch = async (rawPath, options) => {
     return call.params.agent === 'codex' ? reply(200, { ok: false, error: 'WSL sin cmd.exe' })
       : reply(200, { ok: true, state, message: 'Lanzamiento solicitado' });
   }
+  if (path === '/api/action' && JSON.parse(options.body).action === 'component') componentCalls.push(JSON.parse(options.body).params);
   if (path === '/api/action') return expire ? reply(401, { ok: false }) : reply(200, { ok: true, state, message: 'Hecho.' });
   throw new Error(path);
 };
@@ -162,6 +165,19 @@ const go = async (hash) => { location.hash = hash; windowListeners.hashchange();
   // Cambio de ruta (Ajustes → agente): el foco va al encabezado de la página nueva, nunca a un control.
   await go('#ajustes');
   assert.strictEqual(active().tag, 'h2');
+  for (const piece of ['impeccable', 'Apache-2.0 · a/impeccable · 1234567', 'Sin descargar', 'Aviso de diseño']) {
+    assert.ok(app.textContent.includes(piece), 'los ajustes describen las skills de diseño: ' + piece);
+  }
+  // Diseño activado sin conectar (p. ej. descarga fallida): se puede reintentar desde aquí.
+  assert.ok(!button('Conectar pendientes'), 'sin pendientes no hay reintento');
+  state.components.push({ id: 'design', name: 'Diseño', enabled: true, selectedCount: 2, connectedCount: 0, detail: '', targets: [] });
+  await go('#portada');
+  await go('#ajustes');
+  assert.ok(button('Conectar pendientes'), 'hay reintento de Diseño');
+  button('Conectar pendientes').fire('click');
+  await settle();
+  assert.strictEqual(JSON.stringify(componentCalls.pop()), JSON.stringify({ component: 'design', action: 'enable' }));
+  state.components.pop();
   await go('#ajustes/codex');
   assert.strictEqual(active().tag, 'h2');
   assert.strictEqual(active().textContent, 'Codex', 'el foco nombra la página');

@@ -97,6 +97,12 @@ class LocalCatalogTests(unittest.TestCase):
         self.assertFalse(paths['target'].exists());self.assertEqual(startup.read_text(),'Keep my project rules.\n')
         self.assertEqual((paths['source']/'SKILL.md').read_bytes(),body)
 
+    def test_loaded_names_asks_the_cli_once_for_several_skills(self):
+        with patch.object(native_skills,'claude_commands',return_value={'a','c'}) as ask:
+            found=native_skills.loaded_names('claude','/native/claude',{'a':Path('/a'),'b':Path('/b')})
+        self.assertEqual(found,{'a'})
+        ask.assert_called_once_with('/native/claude')
+
     def test_skill_text_follows_enabled_groups(self):
         paths=bridge.layout('claude')
         security=('gitleaks detect --no-banner --redact -v --source .',

@@ -57,13 +57,20 @@ def claude_commands(binary):
     raise native_plugins.PluginError(tr('Claude no respondió a la consulta nativa de skills; sigue pendiente.'))
 
 
-def loaded(agent,binary,skill,name):
+def loaded_names(agent,binary,skills):
+    """Names of `skills` ({name: folder}) that the CLI loads, asking it once."""
     if agent=='pi':
         import native_pi
-        rows=native_pi.metadata(binary,skills=[skill])['get_commands']['commands']
-        return any(row.get('name')=='skill:'+name for row in rows)
+        rows=native_pi.metadata(binary,skills=list(skills.values()))['get_commands']['commands']
+        found={row.get('name') for row in rows}
+        return {name for name in skills if 'skill:'+name in found}
     if agent=='claude':
-        return name in claude_commands(binary)
+        return set(skills)&claude_commands(binary)
     result=native_plugins.codex_skills(binary)
-    return any(Path(row['path']).resolve()==(Path(skill)/'SKILL.md').resolve() and row.get('enabled')
-               for entry in result['data'] for row in entry.get('skills',[]))
+    enabled={Path(row['path']).resolve() for entry in result['data'] for row in entry.get('skills',[])
+             if row.get('enabled')}
+    return {name for name,skill in skills.items() if (Path(skill)/'SKILL.md').resolve() in enabled}
+
+
+def loaded(agent,binary,skill,name):
+    return name in loaded_names(agent,binary,{name:skill})

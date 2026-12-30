@@ -176,7 +176,7 @@ class MuseTests(unittest.TestCase):
             self.assertFalse(native_team.role_commands(key, row, ['claude'], only_pi=False)[0].startswith('#'))
 
     def test_components_are_explicitly_unsupported(self):
-        for key in ('memory', 'superpowers', 'local-tools', 'team'):
+        for key in ('memory', 'superpowers', 'local-tools', 'team', 'design'):
             state = native_muse.inspect_component(key, {})
             self.assertTrue(state['unsupported'])
             self.assertFalse(state['enabled'] or state['verified'])

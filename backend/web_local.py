@@ -143,7 +143,8 @@ def _actions():
                               lambda p: ['set-default-agent', p['agent']]),
         # Abre la terminal local con la CLI de ese agente; el harness exige que esté instalado y seleccionado.
         'agent-open': ({'agent': _enum_of(_visible_agents)}, lambda p: ['launch', p['agent']]),
-        'component': ({'component': _enum('superpowers', 'memory', 'local-tools', 'team'), 'action': _enum('enable', 'disable', 'verify')},
+        'component': ({'component': _enum('superpowers', 'memory', 'local-tools', 'team', 'design'),
+                       'action': _enum('enable', 'disable', 'verify')},
                       lambda p: [p['component'] + '-all', p['action']]),
         'usage-guard': ({'enabled': _boolean, 'percent': _integer(50, 99)},
                         lambda p: ['usage-guard', _flag(p['enabled']), str(p['percent'])]),
@@ -216,6 +217,7 @@ def project(snapshot, sessions=None):
     """Lista blanca del panel_snapshot: solo lo que la web muestra o necesita para actuar."""
     team = snapshot.get('team', {}) if isinstance(snapshot.get('team'), dict) else {}
     memory = snapshot.get('memory', {}) if isinstance(snapshot.get('memory'), dict) else {}
+    design = snapshot.get('design', {}) if isinstance(snapshot.get('design'), dict) else {}
     sessions = sessions or {}
     view = {
         'language': snapshot.get('language', 'es'), 'languagePreference': snapshot.get('languagePreference', 'system'),
@@ -239,6 +241,9 @@ def project(snapshot, sessions=None):
                            if isinstance(role, dict)}},
         'memory': {**_pick(memory, ('integration', 'engine', 'backupSettings', 'backupState', 'timer')),
                    'projectCount': len(memory.get('projects', []))},
+        'design': {'rows': [_pick(row, ('name', 'purpose', 'license', 'repo', 'commit', 'status'))
+                            for row in design.get('rows', [])],
+                   'notice': design.get('notice', '')},
         'usage': [_pick(row, ('id', 'name', 'tier', 'five', 'weekly', 'detail')) for row in snapshot.get('usage', [])],
         'usageWindowDays': snapshot.get('roleUsage', {}).get('windowDays') if isinstance(snapshot.get('roleUsage'), dict) else None,
     }

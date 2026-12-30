@@ -149,18 +149,7 @@ def apply(agent,binary,action,receipt=None,*,settings_file=None,groups=()):
             raise native_plugins.PluginError(tr('El destino de skills es ajeno o un enlace; se conserva.'))
         prepare(paths,settings_file,groups=groups);paths['target'].parent.mkdir(parents=True,mode=0o700,exist_ok=True)
         if not owned(paths):paths['target'].symlink_to(paths['source'],target_is_directory=True)
-    config=shared_memory.local_config(agent);original=shared_memory.startup_text(agent,config)
-    updated=instruction(original,paths,enabled,groups=groups)
-    if agent=='codex':
-        file,layer=native_plugins.codex_user_layer(binary)
-        updated=instruction(layer['config'].get('developer_instructions',''),paths,enabled,groups=groups)
-        if updated!=layer['config'].get('developer_instructions',''):
-            native_plugins.codex_request(binary,'config/batchWrite',{'filePath':file,'expectedVersion':layer['version'],'reloadUserConfig':False,
-                'edits':[{'keyPath':'developer_instructions','value':updated or None,'mergeStrategy':'replace'}]})
-    elif agent=="pi":
-        import native_pi
-        native_pi.write_startup(original,updated)
-    else:shared_memory.write_claude_startup(original,updated)
+    shared_memory.write_startup(agent,binary,lambda original:instruction(original,paths,enabled,groups=groups))
     if not enabled and owned(paths):paths['target'].unlink()
     if enabled and not native_skills.loaded(agent,binary,paths['source'],ID):
         raise native_plugins.PluginError(tr('La CLI no confirmó nuestra skill nativa; sigue pendiente.'))

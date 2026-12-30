@@ -174,6 +174,31 @@ class SetupWizardPlanStepsTests(unittest.TestCase):
             ],
         )
 
+    def test_plan_steps_design_is_enabled_only_when_requested(self):
+        import setup_wizard
+
+        goals = setup_wizard.parse_goals('superpowers,design')
+        steps = setup_wizard.plan_steps({'agents': ['claude'], 'goals': goals}, _snapshot(), 'none')
+        self.assertEqual([step for step in steps if step[0] == 'design-all'], [['design-all', 'enable']])
+
+    def test_plan_steps_retries_design_that_is_enabled_but_not_connected(self):
+        import setup_wizard
+
+        agents = [{'id': 'claude', 'name': 'Claude Code', 'installation': 'installed', 'enabled': True}]
+        snap = _snapshot(agents=agents)
+        target = {'agent': 'claude', 'enabled': False, 'verified': False}
+        design = {'id': 'design', 'enabled': True, 'targets': [target]}
+        snap['components'].append(design)
+        answers = {'agents': ['claude'], 'goals': ['design']}
+        retry = [step for step in setup_wizard.plan_steps(answers, snap, 'none') if step[0] == 'design-all']
+        self.assertEqual(retry, [['design-all', 'enable']])
+        for settled in ({'enabled': True, 'verified': True}, {'blocked': True}, {'unsupported': True},
+                        {'available': False}):  # profile without its CLI: connecting can only fail
+            with self.subTest(settled=settled):
+                design['targets'] = [{**target, **settled}]
+                steps = setup_wizard.plan_steps(answers, snap, 'none')
+                self.assertEqual([step for step in steps if step[0] == 'design-all'], [])
+
     def test_plan_steps_default_ignored_when_agent_not_selected(self):
         import setup_wizard
 
@@ -305,7 +330,7 @@ class SetupWizardRunStepTests(unittest.TestCase):
 
         out = io.StringIO()
         code = setup_wizard.main(
-            ['--agents', 'claude', '--goals', 'superpowers', '--usage-guard', '85', '--yes'],
+            ['--agents', 'claude', '--goals', 'superpowers,design', '--usage-guard', '85', '--yes'],
             runner=fake_runner,
             stdout=out,
             stderr=io.StringIO(),

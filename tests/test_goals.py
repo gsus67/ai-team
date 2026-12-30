@@ -91,8 +91,9 @@ class GoalTests(unittest.TestCase):
         rows = goals.rows(data(), self.config)
         self.assertEqual([(row['id'], row['name']) for row in rows],
                          [('quality', 'Calidad'), ('memory', 'Memoria compartida'),
-                          ('tokens', 'Ahorro de tokens'), ('security', 'Seguridad')])
-        for row in rows:
+                          ('tokens', 'Ahorro de tokens'), ('security', 'Seguridad'), ('design', 'Diseño')])
+        self.assertEqual((rows[4]['enabled'], rows[4]['state']), (False, 'off'))
+        for row in rows[:4]:
             self.assertEqual(set(row), {'id', 'name', 'enabled', 'state', 'line'})
             self.assertIs(row['enabled'], True)
             self.assertEqual(row['state'], 'ok')
@@ -105,7 +106,7 @@ class GoalTests(unittest.TestCase):
         for agent in current['agents']:
             agent.update(enabled=False, installation='missing')
         self.assertEqual(self.summary(current), {'text': 'Selecciona un agente', 'page': '', 'state': 'pending'})
-        self.assertTrue(all(row['enabled'] for row in goals.rows(current, self.config)))
+        self.assertTrue(all(row['enabled'] for row in goals.rows(current, self.config)[:4]))
         self.assertEqual(self.summary(data(agents=[]))['text'], 'Selecciona un agente')
 
     def test_missing_selected_agent_wins(self):
@@ -411,7 +412,7 @@ class GoalTests(unittest.TestCase):
                                  ({'tokensEnabled': True, 'securityEnabled': False}, (True, False))):
             with self.subTest(config=config):
                 rows = goals.rows(data(), config)
-                self.assertEqual(tuple(row['enabled'] for row in rows[2:]), expected)
+                self.assertEqual(tuple(row['enabled'] for row in rows[2:4]), expected)
 
     def test_rows_and_summary_leave_inputs_unchanged(self):
         current = data()
@@ -423,6 +424,24 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(current, original)
         self.assertEqual(self.config, config)
         self.assertEqual(rows, original_rows)
+
+    def test_design_without_download_is_pending_and_never_repaired(self):
+        current = data()
+        targets = [{'agent': agent['id'], 'installed': False, 'enabled': False, 'verified': False}
+                   for agent in current['agents']]
+        current['components'].append({'id': 'design', 'enabled': True, 'targets': targets})
+        codex = current['agents'][0]
+        codex.update(goals.setup_state(codex, current['components']))
+        repair, pending = goals.repair_plan([codex], current['components'])
+        self.assertEqual((repair, [row['component'] for row in pending]), ([], ['design']))
+        row = self.row(current, 'design')
+        self.assertEqual((row['name'], row['state'], row['line']), ('Diseño', 'pending', 'Pendiente de descargar'))
+        for target in targets:
+            target['installed'] = True
+        self.assertEqual(self.row(current, 'design')['line'], 'Codex sin conectar')
+        for target in targets:
+            target.update(enabled=True, verified=True)
+        self.assertEqual(self.row(current, 'design')['line'], 'Skills de diseño listas')
 
 
 if __name__ == '__main__':

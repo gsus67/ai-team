@@ -150,7 +150,7 @@ class PrepareAgentTests(ZeroTouchCase):
                 # Every component connected; Pi alone still waits for the user to turn on Nous.
                 self.assertEqual(row["missingComponents"], ["models"] if agent == "pi" else [])
                 self.assertEqual(row["setupState"], "pending" if agent == "pi" else "ready")
-                self.assertEqual({row[0] for row in self.native.actions}, set(harness.MANAGED))
+                self.assertEqual({row[0] for row in self.native.actions}, set(harness.MANAGED) - {"design"})
                 self.assertEqual({row[1] for row in self.native.actions}, {agent})
 
     def test_muse_is_never_installed_even_when_missing(self):
@@ -286,7 +286,7 @@ class UnmanagedProfilesTests(ZeroTouchCase):
         self.assertEqual(code, 0)
         disconnected = {key for key, profile, action in self.native.actions
                         if profile == "codex" and action == "disable"}
-        self.assertEqual(disconnected, set(harness.MANAGED))
+        self.assertEqual(disconnected, set(harness.MANAGED) - {"design"})
 
     def test_unmarking_a_marked_profile_without_receipt_disconnects_it(self):
         self.native.enabled[("memory", "codex")] = True
@@ -859,6 +859,44 @@ class ReceiptTests(ZeroTouchCase):
         with patch.object(harness.native_plugins, "apply", return_value=dict(receipt)):
             harness.apply_component(config, "superpowers", "claude", "enable", {"binary": "/c", "version": "1"})
         self.assertNotIn("released", harness.load_config()["superpowers"]["claude"])
+
+
+class DesignGoalTests(ZeroTouchCase):
+    def setUp(self):
+        super().setUp()
+        self.native = FakeNative(); self.native.install(self)
+
+    def test_only_an_explicit_enable_downloads_design(self):
+        self.settings(agents={"claude": True}, designEnabled=True)
+        with patch.object(harness.native_design, "download") as download:
+            for command in (("status",), ("reconcile-selected",), ("after-update",), ("set-agents", "claude"),
+                            ("design-all", "sync"), ("design-all", "verify"), ("design-all", "disable")):
+                self.command(*command)
+            download.assert_not_called()
+            self.assertEqual(self.command("design-all", "enable")[0], 0)
+            download.assert_called_once_with()
+        self.assertIn(("design", "claude", "enable"), self.native.actions)
+
+    def test_first_selection_leaves_design_off(self):
+        self.command("set-agents", "claude")
+        self.assertFalse(harness.load_config().get("designEnabled", False))
+
+    def test_failed_download_stays_on_and_pending(self):
+        self.settings(agents={"claude": True})
+        error = harness.native_plugins.PluginError("sin red")
+        with patch.object(harness.native_design, "download", side_effect=error):
+            code, reply = self.command("design-all", "enable")
+        self.assertNotEqual(code, 0)
+        self.assertTrue(harness.load_config()["designEnabled"])
+        self.assertNotIn(("design", "claude", "enable"), self.native.actions)
+
+    def test_status_describes_the_three_design_skills(self):
+        self.settings(agents={"claude": True})
+        design = harness.status(harness.load_config())["design"]
+        self.assertEqual([row["name"] for row in design["rows"]],
+                         ["frontend-design", "impeccable", "web-interface-guidelines"])
+        self.assertEqual({row["status"] for row in design["rows"]}, {"Sin descargar"})
+        self.assertIn("sin hooks", design["notice"])
 
 
 if __name__ == "__main__":

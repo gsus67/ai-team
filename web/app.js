@@ -242,7 +242,17 @@
     ...state.components.map((component) => row(
       grow(component.name, component.detail),
       toggle(component.enabled, component.enabled ? tr('Activada') : tr('Desactivada'), () => act('component', { component: component.id, action: component.enabled ? 'disable' : 'enable' })),
+      component.id === 'design' && component.enabled && component.connectedCount < component.selectedCount
+        ? action(tr('Conectar pendientes'), 'component', { component: component.id, action: 'enable' }) : null,
       action(tr('Comprobar'), 'component', { component: component.id, action: 'verify' }))));
+
+  const designSection = () => {
+    const design = state.design || { rows: [], notice: '' };
+    return design.rows.length ? section(tr('Diseño'),
+      ...design.rows.map((skill) => row(grow(skill.name, [skill.license, skill.repo, skill.commit].join(' · ')),
+        el('span', { class: 'muted', text: skill.status }))),
+      el('p', { class: 'muted', text: design.notice })) : null;
+  };
 
   const teamSection = () => {
     const guard = state.team.usageGuard || { enabled: true, percent: 90 };
@@ -327,7 +337,7 @@
     if (route.page === 'equipo') return [teamSection()];
     if (route.page === 'consumo') return [usageSection()];
     if (route.page === 'memoria') return [memorySection()];
-    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), maintenanceSection(), languageSection()];
+    if (route.page === 'ajustes') return route.agent ? agentPage(route.agent) : [agentLinks(), componentsSection(), designSection(), maintenanceSection(), languageSection()];
     return [el('p', { class: 'muted', text: state.summary && state.summary.text }), goalsSection(), agentsSection()];
   };
 

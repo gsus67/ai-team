@@ -60,7 +60,7 @@ def muse_models():
     return sorted(found, key=lambda m: (found[m], m), reverse=True) or list(FALLBACK_MODELS)
 
 
-COMPONENTS = ('memory', 'superpowers', 'local-tools', 'team')
+COMPONENTS = ('memory', 'superpowers', 'local-tools', 'team', 'design')
 
 
 def inspect_component(component, receipt=None):

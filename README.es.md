@@ -9,6 +9,7 @@ Panel para la barra del escritorio que hace trabajar como un equipo a los agente
 - **Calidad:** Superpowers como método de trabajo.
 - **Memoria compartida:** ECC Memory Vault, local y de código abierto, con una memoria por proyecto.
 - **Tokens y seguridad:** un catálogo de herramientas locales que los agentes usan antes de la inferencia.
+- **Diseño:** tres skills de interfaz web, apagada por defecto y disponible en Claude, Codex y Pi (no en Muse ni Antigravity): `frontend-design` de `anthropics/skills` (Apache-2.0), Impeccable de `pbakaus/impeccable` (Apache-2.0) y las reglas de interfaz web de `vercel-labs/web-interface-guidelines` (MIT). Descarga versiones fijas solo al activarla (necesita `git` y red); desactivar retira la conexión y conserva los archivos. Al usarse, Impeccable descarga su propio motor desde sus publicaciones con suma comprobada, pregunta por la telemetría y busca actualizaciones. AI Team no conecta hooks, aunque Impeccable trae un comando que los instalaría si se lo pides; la instrucción de arranque pide no compartir datos de uso aunque Impeccable pregunte.
 - **Mantenimiento:** actualizaciones, copias de la memoria, exportación y restauración desde el panel.
 
 ## Requisitos
@@ -61,7 +62,7 @@ En una terminal interactiva, pulsar Enter conserva el valor actual; antes de esc
 
 ```sh
 python3 backend/harness.py setup --agents claude,codex --default claude \
-  --goals superpowers,memory,team,local-tools --usage-guard 90 --dry-run
+  --goals superpowers,memory,team,local-tools,design --usage-guard 90 --dry-run
 ```
 
 Flags disponibles: `--agents`, `--default`, `--goals`, `--team recommended|keep`, `--role papel=agente:modelo[:esfuerzo]`, `--github-flow on|off`, `--second-coder on|off`, `--usage-guard 90|off`, `--language system|es|en`, `--launcher-menu on|off` (solo con panel detectado), `--dry-run`, `--json` y `--yes`.

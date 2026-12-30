@@ -259,7 +259,7 @@ SMOKE = r'''
         languageStep++; return
       }
 
-      if (navigationStep < 26) {
+      if (navigationStep < 28) {
         var click = function(name, button) {
           var item=find(harness,name,[])
           if (!item || !item.visible || !item.enabled) { fail("Pointer target unavailable: " + name); return }
@@ -272,7 +272,7 @@ SMOKE = r'''
         }
         if (navigationStep === 0) {
           if (harness.page !== "" || find(harness,"tabs",[])) { fail("Main view must have no tabs"); return }
-          var names=["summary","goal-quality","goal-memory","goal-tokens","goal-security","launch-default","update-all","open-settings"]
+          var names=["summary","goal-quality","goal-memory","goal-tokens","goal-security","goal-design","launch-default","update-all","open-settings"]
           for (var n=0;n<names.length;n++) {
             var mainItem=find(harness,names[n],[])
             if (!mainItem || !mainItem.visible) { fail("Main target unavailable: " + names[n]); return }
@@ -398,31 +398,44 @@ SMOKE = r'''
           click("navigation-back")
         } else if (navigationStep === 17) {
           if (harness.page !== "") { fail("Security back did not return home"); return }
-          click("open-settings")
+          click("goal-design-open")
         } else if (navigationStep === 18) {
+          // Never press the Design switch here: enabling it downloads from the network.
+          var designPage=find(harness,"design-page",[]), designNotice=find(harness,"design-notice",[])
+          if (harness.page !== "design" || !designPage || !designPage.visible || !designNotice || !designNotice.visible || !designNotice.text) { fail("Design page or notice missing"); return }
+          var skills=["frontend-design","impeccable","web-interface-guidelines"]
+          for (var s=0;s<skills.length;s++) {
+            var skillRow=find(harness,"design-skill-"+skills[s],[])
+            if (!skillRow || !skillRow.visible || !skillRow.status) { fail("Design skill row missing: " + skills[s]); return }
+          }
+          click("navigation-back")
+        } else if (navigationStep === 19) {
+          if (harness.page !== "") { fail("Design back did not return home"); return }
+          click("open-settings")
+        } else if (navigationStep === 20) {
           if (harness.page !== "settings" || !find(harness,"context-row",[]).visible || find(harness,"default-agent",[]).visible) { fail("Settings page missing or still owns the default selector"); return }
           click("context-row-open")
-        } else if (navigationStep === 19) {
+        } else if (navigationStep === 21) {
           var windowField=find(harness,"context-read_window_lines",[])
           if (harness.page !== "context" || !windowField || !windowField.visible || windowField.value !== 120 || harness.snapshot.context.settings.read_window_lines !== 120) { fail("Context page missing or not at defaults"); return }
           var idleField=find(harness,"context-idle_cache_ttl_minutes",[]), handoffRow=find(harness,"context-handoff_on_pause",[])
           if (!idleField || !idleField.visible || idleField.value !== 55 || !handoffRow || !handoffRow.visible || !handoffRow.checked || !find(harness,"context-suggest_resume_after_idle",[]) || !find(harness,"context-group_related_subtasks",[]) || !find(harness,"context-explore_with_simple_role",[])) { fail("Context page lacks the long-session settings at their defaults"); return }
           harness.run(["context-set","read_window_lines","200"])
-        } else if (navigationStep === 20) {
+        } else if (navigationStep === 22) {
           // The process can exit before its output reaches the snapshot: wait a few ticks, still fail if it never persists.
           if (harness.page !== "context" || harness.snapshot.context.settings.read_window_lines !== 200) { if (++persistWaits > 12) fail("Context setting was not persisted"); return }
           persistWaits = 0
           click("navigation-back")
-        } else if (navigationStep === 21) {
+        } else if (navigationStep === 23) {
           if (harness.page !== "settings") { fail("Context back did not return to settings"); return }
           click("context-row-open")
-        } else if (navigationStep === 22) {
+        } else if (navigationStep === 24) {
           if (harness.page !== "context" || find(harness,"context-read_window_lines",[]).value !== 200) { fail("Reopened context page lost its saved value"); return }
           harness.run(["context-reset"])
-        } else if (navigationStep === 23) {
+        } else if (navigationStep === 25) {
           if (find(harness,"context-read_window_lines",[]).value !== 120 || harness.snapshot.context.settings.read_window_lines !== 120) { fail("Context reset did not restore defaults"); return }
           click("navigation-back")
-        } else if (navigationStep === 24) {
+        } else if (navigationStep === 26) {
           if (harness.page !== "settings") { fail("Context back did not return to settings"); return }
           click("navigation-back")
         } else {

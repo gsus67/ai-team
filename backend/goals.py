@@ -10,8 +10,9 @@ import local_catalog
 GOALS = (('quality', tr('Calidad'), 'superpowers'),
          ('memory', tr('Memoria compartida'), 'memory'),
          ('tokens', tr('Ahorro de tokens'), 'local-tools'),
-         ('security', tr('Seguridad'), 'local-tools'))
-NEEDS_INSTALLER = ('superpowers', 'memory')
+         ('security', tr('Seguridad'), 'local-tools'),
+         ('design', tr('Diseño'), 'design'))
+NEEDS_INSTALLER = ('superpowers', 'memory', 'design')
 
 
 def connection_line(component: dict, agents: list[dict]) -> str:
@@ -121,11 +122,17 @@ def rows(data: dict, config: dict) -> list[dict]:
         if enabled:
             line = connection_line(component, agents)
             state = 'pending' if line else 'ok'
+            if key == 'design' and line and agents and any(
+                    target.get('installed') is False and not target.get('blocked') and not target.get('unsupported')
+                    for target in component.get('targets', [])):
+                line = tr('Pendiente de descargar')
             if not line:
                 if key == 'quality':
                     line = tr('Plan, TDD y revisión') if not all_unsupported(component, agents) else tr('No disponible en este agente')
                 elif key == 'memory':
                     line, state = memory_line(data.get('memory', {}))
+                elif key == 'design':
+                    line = tr('Skills de diseño listas') if not all_unsupported(component, agents) else tr('No disponible en este agente')
                 else:
                     line, state = tool_line(key, data.get('localTools', {}).get('rows', []))
         result.append({'id': key, 'name': name, 'enabled': enabled, 'state': state, 'line': line})
