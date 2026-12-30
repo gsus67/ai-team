@@ -1129,5 +1129,14 @@
   "La política de contexto está desactivada: el rol de pruebas no se lanza.": "The context policy is disabled: the test role is not launched.",
   "La carpeta de pruebas no puede ser HOME, un ancestro de HOME ni /.": "The test folder cannot be HOME, an ancestor of HOME or /.",
   "CLI y lecturas fuera del sandbox; solo los comandos con prefijo van aislados.": "CLI and reads run outside the sandbox; only commands with the prefix are isolated.",
-  "Cooperativo: sin sandbox, solo se instruye al agente.": "Cooperative: no sandbox, the agent is only instructed."
+  "Cooperativo: sin sandbox, solo se instruye al agente.": "Cooperative: no sandbox, the agent is only instructed.",
+  "Guía para crear interfaces con un diseño cuidado y propio.": "Guidance for building interfaces with a careful, distinctive design.",
+  "Órdenes para revisar y pulir el diseño de una interfaz.": "Commands to review and polish the design of an interface.",
+  "Reglas para revisar la accesibilidad y el uso de una web.": "Rules to review the accessibility and usability of a web page.",
+  "Falta git para descargar las skills de diseño.": "git is required to download the design skills.",
+  "No se pudo descargar una skill de diseño; comprueba la red y reintenta.": "A design skill could not be downloaded; check the network and retry.",
+  "Una skill de diseño trae contenido no admitido; no se copia.": "A design skill contains unsupported content; it is not copied.",
+  "Una skill de diseño declara hooks; no se copia.": "A design skill declares hooks; it is not copied.",
+  "La descarga no coincide con la versión fijada.": "The download does not match the pinned version.",
+  "No se pudo guardar una skill de diseño.": "A design skill could not be saved."
 }
