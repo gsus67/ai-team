@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from file_snapshot import snapshot
+import harness
 import native_design
 import native_pi
 import native_plugins
@@ -156,6 +157,41 @@ class DownloadTests(DesignCase):
         native_design.download()
         self.assertTrue(all(native_design.downloaded(skill) for skill in native_design.SKILLS))
 
+    def test_a_download_missing_a_needed_file_is_detected_and_repaired(self):
+        native_design.download()
+        for name, relative in (('frontend-design', 'skills/frontend-design/SKILL.md'),
+                               ('impeccable', '.pi/skills/impeccable/SKILL.md'), ('impeccable', 'NOTICE.md'),
+                               ('web-interface-guidelines', 'web-interface-guidelines/SKILL.md'),
+                               ('web-interface-guidelines', 'web-interface-guidelines/command.md')):
+            with self.subTest(missing=relative):
+                skill = self.skill(name)
+                path = native_design.root() / name / skill.commit / relative
+                path.unlink()
+                self.assertFalse(native_design.downloaded(skill))
+                native_design.download()
+                self.assertTrue(path.is_file() and native_design.downloaded(skill))
+
+    def test_leftovers_of_a_killed_download_are_removed_by_the_next_one(self):
+        real = native_design.git
+
+        def cut(*arguments, cwd):
+            if 'checkout' in arguments:
+                raise native_plugins.PluginError('corte')
+            return real(*arguments, cwd=cwd)
+
+        @contextlib.contextmanager
+        def killed(**options):  # a forced kill never reaches the cleanup
+            yield tempfile.mkdtemp(**options)
+
+        with patch.object(native_design, 'git', side_effect=cut), \
+                patch.object(native_design.tempfile, 'TemporaryDirectory', killed), \
+                self.assertRaises(native_plugins.PluginError):
+            native_design.download()
+        names = [skill.name for skill in native_design.SKILLS]
+        self.assertTrue([path for path in native_design.root().iterdir() if path.name not in names])
+        native_design.download()
+        self.assertEqual(sorted(path.name for path in native_design.root().iterdir()), sorted(names))
+
     def test_user_git_configuration_is_ignored(self):
         sentinel = self.root / 'sentinel'
         hooks = self.root / 'user-hooks'
@@ -270,6 +306,22 @@ class AdapterTests(AdapterCase):
                 native_design.apply('claude', 'claude', 'enable')
         self.assertFalse((self.home / 'skills').exists())
 
+    def test_pending_download_message_does_not_ask_to_enable_again(self):
+        with self.assertRaises(native_plugins.PluginError) as raised:
+            native_design.apply('claude', 'claude', 'enable')
+        self.assertNotIn('activa Diseño', str(raised.exception))
+        self.assertIn('Conectar pendientes', str(raised.exception))
+
+    def test_rows_keep_telling_which_profile_is_still_pending(self):
+        native_design.download()
+        linked = {'agent': 'claude', 'name': 'Claude Code', 'enabled': True, 'verified': True}
+        failed = {'agent': 'codex', 'name': 'Codex', 'enabled': False, 'verified': False}
+        rows = native_design.rows({'enabled': True, 'targets': [linked, failed]}, {'claude', 'codex'})
+        self.assertEqual({row['status'] for row in rows}, {'Conectada; pendiente en Codex'})
+        stuck = {**linked, 'verified': False}
+        rows = native_design.rows({'enabled': False, 'targets': [stuck]}, {'claude'})
+        self.assertEqual({row['status'] for row in rows}, {'Desactivación pendiente'})
+
     def test_foreign_skill_is_kept_and_the_others_connect(self):
         before = self.foreign_skill('impeccable')
         receipt = self.connect('claude')
@@ -351,6 +403,32 @@ class AdapterTests(AdapterCase):
         self.assertEqual((first['name'], first['license'], first['repo'], len(first['commit'])),
                          ('frontend-design', 'Apache-2.0', 'anthropics/skills', 7))
         self.assertTrue(first['purpose'])
+
+
+class VerifyCommandTests(AdapterCase):
+    def setUp(self):
+        super().setUp()
+        (self.root / '.claude').mkdir()
+        tool = {'installation': 'installed', 'binary': 'claude', 'version': '1'}
+        agents = [{'id': 'claude', 'name': 'Claude Code', 'enabled': True, **tool}]
+        self.patched(patch.object(harness, 'status', side_effect=lambda config, **options: {
+            'agents': agents, 'components': [harness.component_status('design', config, agents)]}))
+        self.patched(patch.object(harness, 'mise_inventory', return_value=({}, None)))
+        self.patched(patch.object(harness, 'agent_tool', return_value=tool))
+
+    def test_verify_fails_while_enabled_design_has_nothing_connected(self):
+        with self.assertRaisesRegex(harness.HarnessError, 'sin conectar'):
+            harness.manage_component({'designEnabled': True}, 'design', 'verify')
+
+    def test_verify_succeeds_once_the_retry_connected_it(self):
+        native_design.download()
+        config = {'designEnabled': True}
+        harness.manage_component(config, 'design', 'enable')
+        harness.manage_component(config, 'design', 'verify')
+        self.assertNotIn('lastError', config['design']['claude'])
+
+    def test_verify_of_a_disabled_design_stays_quiet(self):
+        harness.manage_component({}, 'design', 'verify')
 
 
 class OtherCliTests(AdapterCase):

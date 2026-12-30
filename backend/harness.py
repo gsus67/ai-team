@@ -474,6 +474,11 @@ def manage_component(config, key, action, *, only=None, previous_selected=frozen
                     continue  # Unsupported targets have no managed configuration.
                 if target.get("blocked") and operation != "verify":
                     raise HarnessError(target["detail"])
+                if (key == 'design' and operation == 'verify' and wanted
+                        and not (target.get('enabled') or target.get('blocked'))):
+                    # A native verify would only record it as disabled and report success.
+                    raise HarnessError(tr('Diseño está activado, pero sigue sin conectar; '
+                                          'usa «Conectar pendientes» en Diseño para reintentar.'))
                 tool = agent_tool(agent, inventory)
                 if tool["installation"] != "installed":
                     raise HarnessError(tr('El agente no está disponible para conectar el componente.'))
@@ -996,9 +1001,11 @@ def _status(config=None, *, include_usage=True):
     result['team'] = {**team_state(config), **team_component}
     design_component = next(row for row in components if row['id'] == 'design')
     result['design'] = {'rows': native_design.rows(design_component, {row['id'] for row in agents if row['enabled']}),
-                        'notice': tr('Impeccable se copia sin hooks. Al usarla descarga su propio motor desde sus '
+                        'notice': tr('AI Team no conecta hooks: Impeccable se copia sin hooks, aunque trae un comando '
+                                     'que los instalaría si se lo pides. Al usarla descarga su propio motor desde sus '
                                      'publicaciones, con suma comprobada, pregunta por la telemetría y busca '
-                                     'actualizaciones.')}
+                                     'actualizaciones; la instrucción de arranque pide no compartir datos de uso aunque '
+                                     'pregunte.')}
     result['context'] = context_policy.snapshot(config)
     result['usage'] = usage_summary.rows(agents) if include_usage else []
     result['roleUsage'] = role_usage.summary(agents, window_days=usage_window(config))

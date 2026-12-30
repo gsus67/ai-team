@@ -174,6 +174,14 @@ def _print_profile_notice(out) -> None:
     )
 
 
+def _design_pending(snapshot: dict, agents: set[str]) -> bool:
+    """A selected profile still lacks Design, e.g. after a failed download."""
+    return any(target['agent'] in agents and not (target.get('blocked') or target.get('unsupported'))
+               and not (target.get('enabled') and target.get('verified'))
+               for component in snapshot.get('components', []) if component.get('id') == 'design'
+               for target in component.get('targets', []))
+
+
 def plan_steps(answers: dict, snapshot: dict, host) -> list[list[str]]:
     """Pure planner: emits only harness.py subcommands that change state."""
     steps: list[list[str]] = []
@@ -211,7 +219,8 @@ def plan_steps(answers: dict, snapshot: dict, host) -> list[list[str]]:
         first_selection = not current_agents and has_effective_agent and not any(current_goals.values())
         for goal in GOAL_IDS:
             want_on, cur_on = goal in wanted_set, current_goals.get(goal, False)
-            if want_on and not cur_on and has_effective_agent:
+            retry = goal == 'design' and _design_pending(snapshot, current_agents & final_agents)
+            if want_on and (not cur_on or retry) and has_effective_agent:
                 steps.append([f'{goal}-all', 'enable'])
             elif not want_on and (cur_on or (first_selection and goal != 'design')):  # nace apagado
                 steps.append([f'{goal}-all', 'disable'])

@@ -1146,7 +1146,9 @@
   "Desactivado; descarga conservada.": "Disabled; download kept.",
   "Desactivado; nada se descarga hasta activar.": "Disabled; nothing is downloaded until you enable it.",
   "Operación de diseño no admitida.": "Unsupported design operation.",
-  "Las skills de diseño no están descargadas; activa Diseño para descargarlas.": "The design skills are not downloaded; enable Design to download them.",
+  "Las skills de diseño no están descargadas; usa «Conectar pendientes» en Diseño para reintentar.": "The design skills are not downloaded; use “Connect pending integrations” in Design to retry.",
+  "Diseño está activado, pero sigue sin conectar; usa «Conectar pendientes» en Diseño para reintentar.": "Design is enabled but still not connected; use “Connect pending integrations” in Design to retry.",
+  "Conectada; pendiente en {agents}": "Connected; pending in {agents}",
   "La CLI no confirmó las skills de diseño; siguen pendientes.": "The CLI did not confirm the design skills; they are still pending.",
   "El estado nativo de diseño no coincide; vuelve a comprobar.": "The native design state does not match; check again.",
   "Tuya en {agents}; se conserva": "Yours in {agents}; kept",
@@ -1157,5 +1159,5 @@
   "Diseño": "Design",
   "Skills de diseño listas": "Design skills ready",
   "Conectar las skills de diseño a los perfiles seleccionados": "Connect the design skills to the selected profiles",
-  "Impeccable se copia sin hooks. Al usarla descarga su propio motor desde sus publicaciones, con suma comprobada, pregunta por la telemetría y busca actualizaciones.": "Impeccable is copied without hooks. When used, it downloads its own engine from its releases, with a verified checksum, asks about telemetry and checks for updates."
+  "AI Team no conecta hooks: Impeccable se copia sin hooks, aunque trae un comando que los instalaría si se lo pides. Al usarla descarga su propio motor desde sus publicaciones, con suma comprobada, pregunta por la telemetría y busca actualizaciones; la instrucción de arranque pide no compartir datos de uso aunque pregunte.": "AI Team connects no hooks: Impeccable is copied without hooks, although it ships a command that would install them if you ask. When used, it downloads its own engine from its releases, with a verified checksum, asks about telemetry and checks for updates; the startup instruction asks not to share usage data even if it asks."
 }

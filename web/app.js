@@ -242,6 +242,8 @@
     ...state.components.map((component) => row(
       grow(component.name, component.detail),
       toggle(component.enabled, component.enabled ? tr('Activada') : tr('Desactivada'), () => act('component', { component: component.id, action: component.enabled ? 'disable' : 'enable' })),
+      component.id === 'design' && component.enabled && component.connectedCount < component.selectedCount
+        ? action(tr('Conectar pendientes'), 'component', { component: component.id, action: 'enable' }) : null,
       action(tr('Comprobar'), 'component', { component: component.id, action: 'verify' }))));
 
   const designSection = () => {

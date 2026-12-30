@@ -31,12 +31,14 @@ original de las dependencias y de los proyectos del usuario.
 - Diseño: tres skills opcionales (apagada por defecto), disponibles en Claude,
   Codex y Pi (no en Muse ni Antigravity): `frontend-design` de
   `anthropics/skills` (Apache-2.0), Impeccable de `pbakaus/impeccable`
-  (Apache-2.0, sin hooks) y las reglas de interfaz web de
+  (Apache-2.0) y las reglas de interfaz web de
   `vercel-labs/web-interface-guidelines` (MIT). Descarga versiones fijas solo
   al activarla (necesita `git` y red); desactivar retira la conexión y conserva
   los archivos. Al usarse, Impeccable descarga su propio motor desde sus
   publicaciones con suma comprobada, pregunta por la telemetría y busca
-  actualizaciones.
+  actualizaciones. AI Team no conecta hooks, aunque Impeccable trae un comando
+  que los instalaría si el usuario lo pide; la instrucción de arranque pide no
+  compartir datos de uso aunque Impeccable pregunte.
 
 Las alternativas se evalúan aisladas con datos sintéticos, nunca conectando dos
 motores de memoria a sesiones reales. Una sustitución necesita evidencia comparable,

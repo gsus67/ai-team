@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 from typing import NamedTuple
@@ -60,9 +61,12 @@ def source(skill: Skill, agent: str) -> Path:
 
 
 def downloaded(skill: Skill) -> bool:
-    # The folder only appears by a final rename, so its presence means a complete download.
+    # The final rename makes the folder complete, but files can be removed from it later.
     folder = root() / skill.name / skill.commit
-    return folder.is_dir() and not folder.is_symlink()
+    beside = folder / skill.paths['claude'] if skill.wrapped else folder
+    needed = [*(folder / path / 'SKILL.md' for path in skill.paths.values()), *(beside / name for name in skill.files)]
+    return (folder.is_dir() and not folder.is_symlink()
+            and all(path.is_file() and not path.is_symlink() for path in needed))
 
 
 def git(*arguments: str, cwd: Path) -> bytes:
@@ -153,8 +157,9 @@ def _reject_hooks(content: bytes) -> None:
 def _fetch(skill: Skill) -> None:
     final = root() / skill.name / skill.commit
     _folders(final.parent)
-    # Same file system as the destination, so the last step is one rename and a cut leaves nothing.
-    with tempfile.TemporaryDirectory(dir=root()) as temporary:
+    # Same file system as the destination, so the last step is one rename and a cut never leaves half a skill.
+    # A forced kill leaves the temporary folder; the next download() removes it.
+    with tempfile.TemporaryDirectory(prefix='.download-', dir=root()) as temporary:
         repository, output = Path(temporary) / 'repository', Path(temporary) / 'output'
         repository.mkdir(mode=0o700)
         _folders(output)
@@ -176,11 +181,16 @@ def _fetch(skill: Skill) -> None:
         for path, executable in entries:
             if not {'hooks', 'hooks.json'} & set(path.split('/')):
                 _copy(repository / path, target / path, executable)
+        if final.is_dir() and not final.is_symlink():
+            os.rename(final, Path(temporary) / 'incomplete')
         os.rename(output, final)
 
 
 def download() -> None:
     """Fetch the pinned skills that are missing. The only function here that uses the network."""
+    # Only design-all calls this, holding the settings lock, so any temporary found here is abandoned.
+    for leftover in root().glob('.download-*'):
+        shutil.rmtree(leftover, ignore_errors=True)
     for skill in SKILLS:
         if downloaded(skill):
             continue
@@ -275,7 +285,7 @@ def apply(agent: str, binary: str, action: str, receipt: dict | None = None) -> 
             raise native_plugins.PluginError(tr('El destino de skills es ajeno o un enlace; se conserva.'))
         if not all(downloaded(skill) for skill in SKILLS):
             raise native_plugins.PluginError(
-                tr('Las skills de diseño no están descargadas; activa Diseño para descargarlas.'))
+                tr('Las skills de diseño no están descargadas; usa «Conectar pendientes» en Diseño para reintentar.'))
         if not sources:
             raise native_plugins.PluginError(
                 tr('Ya tienes las tres skills de diseño; se conservan sin sobrescribir.'))
@@ -308,7 +318,9 @@ def rows(component: dict, selected: set[str]) -> list[dict]:
     """One row per skill for the design page, from the targets of the selected profiles."""
     targets = [target for target in component.get('targets', [])
                if target['agent'] in selected and not target.get('unsupported')]
-    connected = bool(targets) and all(target.get('verified') and target.get('enabled') for target in targets)
+    pending = [target['name'] for target in targets if not (target.get('verified') and target.get('enabled'))]
+    connected = bool(targets) and not pending
+    disabling = not component.get('enabled') and any(target.get('enabled') for target in targets)
     result = []
     for skill in SKILLS:
         yours = [target['name'] for target in targets if skill.name in target.get('foreign', [])]
@@ -318,6 +330,10 @@ def rows(component: dict, selected: set[str]) -> list[dict]:
             status = tr('Pendiente de descargar') if component.get('enabled') else tr('Sin descargar')
         elif connected:
             status = tr('Conectada')
+        elif disabling:
+            status = tr('Desactivación pendiente')
+        elif len(pending) < len(targets):
+            status = tr('Conectada; pendiente en {agents}', agents=', '.join(pending))
         else:
             status = tr('Descargada, sin conectar')
         result.append({'name': skill.name, 'purpose': skill.purpose, 'license': skill.license, 'repo': skill.repo,
