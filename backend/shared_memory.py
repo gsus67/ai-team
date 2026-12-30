@@ -332,6 +332,26 @@ def write_claude_startup(original, updated):
             temporary.unlink(missing_ok=True)
 
 
+def write_startup(agent, binary, update):
+    """Apply `update` to the startup instructions of one CLI."""
+    if agent == "codex":
+        file, layer = native_plugins.codex_user_layer(binary)
+        original = layer["config"].get("developer_instructions", "")
+        updated = update(original)
+        if updated != original:
+            native_plugins.codex_request(binary, "config/batchWrite", {
+                "filePath": file, "expectedVersion": layer["version"], "reloadUserConfig": False,
+                "edits": [{"keyPath": "developer_instructions", "value": updated or None, "mergeStrategy": "replace"}]})
+        return
+    original = startup_text(agent, local_config(agent))
+    updated = update(original)
+    if agent == "pi":
+        import native_pi
+        native_pi.write_startup(original, updated)
+    else:
+        write_claude_startup(original, updated)
+
+
 def apply(agent, binary, action, receipt=None):
     if action not in ("enable", "disable", "verify"):
         raise MemoryError(tr('Acción de memoria no admitida.'))
