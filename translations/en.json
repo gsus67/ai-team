@@ -1138,5 +1138,20 @@
   "Una skill de diseño trae contenido no admitido; no se copia.": "A design skill contains unsupported content; it is not copied.",
   "Una skill de diseño declara hooks; no se copia.": "A design skill declares hooks; it is not copied.",
   "La descarga no coincide con la versión fijada.": "The download does not match the pinned version.",
-  "No se pudo guardar una skill de diseño.": "A design skill could not be saved."
+  "No se pudo guardar una skill de diseño.": "A design skill could not be saved.",
+  "Ya tienes las tres skills de diseño; se conservan sin sobrescribir.": "You already have the three design skills; they are kept and not overwritten.",
+  "Se conservan tus skills: {nombres}.": "Your skills are kept: {nombres}.",
+  "Skills de diseño comprobadas; los permisos siguen en cada CLI.": "Design skills checked; permissions stay in each CLI.",
+  "Conexión de las skills de diseño pendiente.": "The design skills connection is pending.",
+  "Desactivado; descarga conservada.": "Disabled; download kept.",
+  "Desactivado; nada se descarga hasta activar.": "Disabled; nothing is downloaded until you enable it.",
+  "Operación de diseño no admitida.": "Unsupported design operation.",
+  "Las skills de diseño no están descargadas; activa Diseño para descargarlas.": "The design skills are not downloaded; enable Design to download them.",
+  "La CLI no confirmó las skills de diseño; siguen pendientes.": "The CLI did not confirm the design skills; they are still pending.",
+  "El estado nativo de diseño no coincide; vuelve a comprobar.": "The native design state does not match; check again.",
+  "Tuya en {agents}; se conserva": "Yours in {agents}; kept",
+  "Pendiente de descargar": "Waiting to download",
+  "Sin descargar": "Not downloaded",
+  "Conectada": "Connected",
+  "Descargada, sin conectar": "Downloaded, not connected"
 }

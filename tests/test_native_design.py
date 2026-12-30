@@ -1,15 +1,22 @@
+import contextlib
+import json
 import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from file_snapshot import snapshot
 import native_design
+import native_pi
 import native_plugins
+import native_skills
 
 
 def skill_file(name, extra=''):
@@ -198,6 +205,203 @@ class DownloadTests(DesignCase):
         with self.assertRaises(native_plugins.PluginError):
             native_design.download()
         self.assertFalse(native_design.downloaded(self.skill('frontend-design')))
+
+
+class AdapterCase(DesignCase):
+    def setUp(self):
+        super().setUp()
+        self.home.mkdir()
+        (self.home / 'CLAUDE.md').write_text('Mis reglas.\n')
+        self.original_startup = self.startup()
+        self.loaded = self.patched(patch.object(native_skills, 'loaded_names',
+                                                side_effect=lambda agent, binary, skills: set(skills)))
+
+    def startup(self):
+        return (self.home / 'CLAUDE.md').read_text()
+
+    @contextlib.contextmanager
+    def account(self, name):
+        folder = self.root / name
+        folder.mkdir()
+        with patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(folder)}):
+            yield folder
+
+    def connect(self, agent):
+        native_design.download()
+        return native_design.apply(agent, agent, 'enable')
+
+    def foreign_skill(self, name):
+        folder = self.home / 'skills' / name
+        folder.mkdir(parents=True)
+        (folder / 'SKILL.md').write_text('Mía.\n')
+        return snapshot(folder)
+
+    def statuses(self, enabled):
+        target = {'agent': 'claude', 'name': 'Claude Code', **native_design.inspect('claude')}
+        rows = native_design.rows({'enabled': enabled, 'targets': [target]}, {'claude'})
+        return [row['status'] for row in rows]
+
+
+class AdapterTests(AdapterCase):
+    def test_enable_links_three_skills_and_disable_keeps_the_download(self):
+        native_design.download()
+        receipt = native_design.apply('claude', 'claude', 'enable')
+        state = native_design.inspect('claude', receipt)
+        self.assertTrue(state['installed'] and state['enabled'] and state['verified'])
+        for skill in native_design.SKILLS:
+            self.assertEqual((self.home / 'skills' / skill.name).resolve(), native_design.source(skill, 'claude'))
+            self.assertIn(str(native_design.source(skill, 'claude') / 'SKILL.md'), self.startup())
+        native_design.apply('claude', 'claude', 'disable', receipt)
+        self.assertEqual(list((self.home / 'skills').iterdir()), [])
+        self.assertEqual(self.startup(), self.original_startup)
+        self.assertTrue(all(native_design.downloaded(skill) for skill in native_design.SKILLS))
+
+    def test_startup_line_restricts_what_impeccable_may_do(self):
+        self.connect('claude')
+        line = next(row for row in self.startup().splitlines() if 'impeccable' in row)
+        for rule in ('no inicies sesión en su servicio', 'no compartas datos de uso', 'no actives sus hooks',
+                     'no uses su modo en vivo de pago'):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, line)
+
+    def test_apply_without_download_fails_and_runs_no_git(self):
+        with patch.object(native_design, 'git', side_effect=AssertionError):
+            with self.assertRaises(native_plugins.PluginError):
+                native_design.apply('claude', 'claude', 'enable')
+        self.assertFalse((self.home / 'skills').exists())
+
+    def test_foreign_skill_is_kept_and_the_others_connect(self):
+        before = self.foreign_skill('impeccable')
+        receipt = self.connect('claude')
+        state = native_design.inspect('claude', receipt)
+        self.assertEqual((state['foreign'], state['verified'], state['blocked']), (['impeccable'], True, False))
+        self.assertIn('impeccable', state['detail'])
+        self.assertNotIn('impeccable', self.startup())
+        native_design.apply('claude', 'claude', 'disable', receipt)
+        self.assertEqual(snapshot(self.home / 'skills/impeccable'), before)
+        self.assertEqual(self.startup(), self.original_startup)
+
+    def test_three_foreign_skills_block_without_changes(self):
+        for skill in native_design.SKILLS:
+            self.foreign_skill(skill.name)
+        native_design.download()
+        before = snapshot(self.home)
+        self.assertTrue(native_design.inspect('claude')['blocked'])
+        with self.assertRaises(native_plugins.PluginError):
+            native_design.apply('claude', 'claude', 'enable')
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_a_linked_skills_folder_is_left_alone(self):
+        (self.root / 'dotfiles').mkdir()
+        (self.home / 'skills').symlink_to(self.root / 'dotfiles', target_is_directory=True)
+        native_design.download()
+        with self.assertRaises(native_plugins.PluginError):
+            native_design.apply('claude', 'claude', 'enable')
+        self.assertEqual(list((self.root / 'dotfiles').iterdir()), [])
+        self.assertEqual(self.startup(), self.original_startup)
+
+    def test_disable_still_works_after_the_skills_folder_became_a_link(self):
+        self.connect('claude')
+        (self.home / 'skills').rename(self.root / 'dotfiles')
+        (self.home / 'skills').symlink_to(self.root / 'dotfiles', target_is_directory=True)
+        native_design.apply('claude', 'claude', 'disable')
+        self.assertEqual(list((self.root / 'dotfiles').iterdir()), [])
+        self.assertEqual(self.startup(), self.original_startup)
+
+    def test_new_pinned_commit_waits_for_an_explicit_enable(self):
+        receipt = self.connect('claude')
+        old = (self.home / 'skills/frontend-design').resolve()
+        self.bump('frontend-design')
+        with patch.object(native_design, 'git', side_effect=AssertionError):
+            state = native_design.inspect('claude', receipt)
+            self.assertEqual((state['installed'], state['enabled'], state['verified']), (False, True, False))
+            with self.assertRaises(native_plugins.PluginError):
+                native_design.apply('claude', 'claude', 'verify', receipt)
+        self.assertEqual((self.home / 'skills/frontend-design').resolve(), old)
+        self.assertTrue((old / 'SKILL.md').is_file())
+        receipt = self.connect('claude')
+        self.assertTrue(native_design.inspect('claude', receipt)['verified'])
+        self.assertNotEqual((self.home / 'skills/frontend-design').resolve(), old)
+
+    def test_two_accounts_are_independent(self):
+        receipt = self.connect('claude')
+        with self.account('claude-2') as second:
+            self.connect('claude')
+            native_design.apply('claude', 'claude', 'disable')
+            self.assertEqual(list((second / 'skills').iterdir()), [])
+        self.assertTrue(native_design.inspect('claude', receipt)['verified'])
+
+    def test_a_cli_that_does_not_load_the_skills_stays_pending(self):
+        self.loaded.side_effect = lambda agent, binary, skills: set()
+        with self.assertRaises(native_plugins.PluginError):
+            self.connect('claude')
+
+    def test_rows_describe_each_state(self):
+        self.assertEqual(self.statuses(enabled=False), ['Sin descargar'] * 3)
+        self.assertEqual(self.statuses(enabled=True), ['Pendiente de descargar'] * 3)
+        native_design.download()
+        self.assertEqual(self.statuses(enabled=False), ['Descargada, sin conectar'] * 3)
+        self.foreign_skill('impeccable')
+        native_design.apply('claude', 'claude', 'enable')
+        target = {'agent': 'claude', 'name': 'Claude Code', **native_design.inspect('claude'), 'verified': True}
+        rows = native_design.rows({'enabled': True, 'targets': [target]}, {'claude'})
+        self.assertEqual([row['status'] for row in rows],
+                         ['Conectada', 'Tuya en Claude Code; se conserva', 'Conectada'])
+        first = rows[0]
+        self.assertEqual((first['name'], first['license'], first['repo'], len(first['commit'])),
+                         ('frontend-design', 'Apache-2.0', 'anthropics/skills', 7))
+        self.assertTrue(first['purpose'])
+
+
+class OtherCliTests(AdapterCase):
+    def assert_round_trip(self, agent, skills, startup):
+        original = startup()
+        receipt = self.connect(agent)
+        self.assertTrue(native_design.inspect(agent, receipt)['verified'])
+        for skill in native_design.SKILLS:
+            self.assertEqual((skills / skill.name).resolve(), native_design.source(skill, agent))
+        self.assertIn('frontend-design', startup())
+        native_design.apply(agent, agent, 'disable', receipt)
+        self.assertEqual(list(skills.iterdir()), [])
+        self.assertEqual(startup(), original)
+
+    def test_codex_uses_its_own_copy_and_its_own_writer(self):
+        home = self.root / 'codex'
+        home.mkdir()
+        config = home / 'config.toml'
+        config.write_text('developer_instructions = "Mis reglas."\n')
+
+        def layer(binary):
+            return str(config), {'config': tomllib.loads(config.read_text()), 'version': 'v1'}
+
+        def write(binary, method, params):
+            self.assertEqual(method, 'config/batchWrite')
+            config.write_text(f"developer_instructions = {json.dumps(params['edits'][0]['value'])}\n")
+
+        with patch.dict(os.environ, {'CODEX_HOME': str(home)}), \
+                patch.object(native_plugins, 'codex_user_layer', side_effect=layer), \
+                patch.object(native_plugins, 'codex_request', side_effect=write):
+            self.assert_round_trip('codex', home / 'skills',
+                                   lambda: tomllib.loads(config.read_text())['developer_instructions'])
+
+    def test_pi_uses_its_own_copy_and_startup_file(self):
+        home = self.root / 'pi'
+        home.mkdir()
+        (home / 'AGENTS.md').write_text('Mis reglas.\n')
+        with patch.dict(os.environ, {'PI_CODING_AGENT_DIR': str(home)}):
+            self.assert_round_trip('pi', home / 'skills', lambda: (home / 'AGENTS.md').read_text())
+
+
+class LoadedNamesTests(unittest.TestCase):
+    def test_codex_and_pi_report_only_what_they_load(self):
+        skills = {'a': Path('/a'), 'b': Path('/b')}
+        codex = {'data': [{'skills': [{'path': '/a/SKILL.md', 'enabled': True},
+                                      {'path': '/b/SKILL.md', 'enabled': False}]}]}
+        pi = {'get_commands': {'commands': [{'name': 'skill:b'}]}}
+        with patch.object(native_plugins, 'codex_skills', return_value=codex), \
+                patch.object(native_pi, 'metadata', return_value=pi):
+            self.assertEqual(native_skills.loaded_names('codex', 'codex', skills), {'a'})
+            self.assertEqual(native_skills.loaded_names('pi', 'pi', skills), {'b'})
 
 
 if __name__ == '__main__':
