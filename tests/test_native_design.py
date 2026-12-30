@@ -430,6 +430,15 @@ class VerifyCommandTests(AdapterCase):
     def test_verify_of_a_disabled_design_stays_quiet(self):
         harness.manage_component({}, 'design', 'verify')
 
+    def test_disabling_forgets_the_error_of_a_check_without_connection(self):
+        config = {'designEnabled': True}
+        with self.assertRaises(harness.HarnessError):
+            harness.manage_component(config, 'design', 'verify')
+        harness.manage_component(config, 'design', 'disable')
+        target = harness.status(config)['components'][0]['targets'][0]
+        self.assertNotIn('lastError', target)
+        self.assertNotIn('sin conectar', target['detail'])
+
 
 class OtherCliTests(AdapterCase):
     def assert_round_trip(self, agent, skills, startup):

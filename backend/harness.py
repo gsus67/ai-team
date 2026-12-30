@@ -468,6 +468,10 @@ def manage_component(config, key, action, *, only=None, previous_selected=frozen
                 operation = "disable"
         elif agent in selected:
             operation = action
+        if key == 'design' and not wanted and not operation and not target.get('enabled'):
+            # Nothing left to disconnect: an earlier error must not outlive the preference.
+            if config.get(key, {}).get(agent, {}).pop('lastError', None):
+                save_config(config)
         if operation:
             try:
                 if target.get('unsupported'):

@@ -176,7 +176,8 @@ def _print_profile_notice(out) -> None:
 
 def _design_pending(snapshot: dict, agents: set[str]) -> bool:
     """A selected profile still lacks Design, e.g. after a failed download."""
-    return any(target['agent'] in agents and not (target.get('blocked') or target.get('unsupported'))
+    return any(target['agent'] in agents and target.get('available', True)
+               and not (target.get('blocked') or target.get('unsupported'))
                and not (target.get('enabled') and target.get('verified'))
                for component in snapshot.get('components', []) if component.get('id') == 'design'
                for target in component.get('targets', []))

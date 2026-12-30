@@ -192,7 +192,8 @@ class SetupWizardPlanStepsTests(unittest.TestCase):
         answers = {'agents': ['claude'], 'goals': ['design']}
         retry = [step for step in setup_wizard.plan_steps(answers, snap, 'none') if step[0] == 'design-all']
         self.assertEqual(retry, [['design-all', 'enable']])
-        for settled in ({'enabled': True, 'verified': True}, {'blocked': True}, {'unsupported': True}):
+        for settled in ({'enabled': True, 'verified': True}, {'blocked': True}, {'unsupported': True},
+                        {'available': False}):  # profile without its CLI: connecting can only fail
             with self.subTest(settled=settled):
                 design['targets'] = [{**target, **settled}]
                 steps = setup_wizard.plan_steps(answers, snap, 'none')
